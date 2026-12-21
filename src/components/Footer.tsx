@@ -25,12 +25,14 @@ export function Footer({ settings, onOpenAdmin }: FooterProps) {
     <footer className="bg-[#092B29] text-[#F4ECE0] border-t border-[#0E3D3A]">
       <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-12 flex flex-col md:flex-row md:items-center justify-between gap-8">
         <div className="flex items-center gap-4">
-          <img
-            src={BRAND_LOGO_PATH}
-            alt="Logo Cabalgatas Menque"
-            referrerPolicy="no-referrer"
-            className="w-12 h-12 rounded-full object-contain shrink-0"
-          />
+          <div className="w-12 h-12 rounded-full overflow-hidden bg-[#060E18] ring-1 ring-[#F4ECE0]/20 shrink-0">
+            <img
+              src={BRAND_LOGO_PATH}
+              alt="Logo Cabalgatas Menque"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover -translate-x-[0.9%] translate-y-[3%] scale-[1.09]"
+            />
+          </div>
           <div>
             <p className="font-display text-lg font-semibold text-[#FAF9F6]">
               Cabalgatas Menque
@@ -82,6 +84,9 @@ export function Footer({ settings, onOpenAdmin }: FooterProps) {
           </a>
           <a href="#resenas" className="hover:text-white transition-colors whitespace-nowrap">
             Reseñas
+          </a>
+          <a href="#regala" className="hover:text-white transition-colors whitespace-nowrap">
+            Tarjetas de regalo
           </a>
           <a href="#contacto" className="hover:text-white transition-colors whitespace-nowrap">
             Contacto

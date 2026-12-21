@@ -7,6 +7,7 @@ import { ExperienceRibbon } from './components/ExperienceRibbon';
 import { FaqSection } from './components/FaqSection';
 import { Footer } from './components/Footer';
 import { GallerySection } from './components/GallerySection';
+import { GiftVouchersSection } from './components/GiftVouchersSection';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { InviteBanner } from './components/InviteBanner';
@@ -301,6 +302,11 @@ function MenqueAppContent() {
         <RoutesSection
           settings={siteSettings}
           onReserveCategory={handleBookCategory}
+        />
+
+        <GiftVouchersSection
+          settings={siteSettings}
+          onNotify={notify}
         />
 
         <LocationAndScheduleSection

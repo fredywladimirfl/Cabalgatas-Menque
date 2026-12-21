@@ -162,13 +162,15 @@ export function HeroSection({
                   className="absolute inset-3 rounded-full bg-gradient-to-tr from-[#C56F34]/30 via-[#E89B58]/20 to-transparent blur-2xl pointer-events-none"
                   aria-hidden="true"
                 />
-                <div className="relative rounded-full p-2 ring-1 ring-[#F4ECE0]/25 bg-[#092B29]/40">
-                  <img
-                    src={BRAND_LOGO_PATH}
-                    alt="Emblema oficial de Cabalgatas Menque Paseos Guiados al atardecer"
-                    referrerPolicy="no-referrer"
-                    className="w-full max-w-[330px] sm:max-w-[360px] aspect-square object-contain rounded-full drop-shadow-[0_24px_48px_rgba(0,0,0,0.45)] transition-transform duration-500 hover:scale-[1.02]"
-                  />
+                <div className="relative w-full max-w-[330px] sm:max-w-[360px] aspect-square rounded-full p-2 ring-1 ring-[#F4ECE0]/25 bg-[#060E18] drop-shadow-[0_24px_48px_rgba(0,0,0,0.45)] transition-transform duration-500 hover:scale-[1.02]">
+                  <div className="w-full h-full rounded-full overflow-hidden bg-[#060E18]">
+                    <img
+                      src={BRAND_LOGO_PATH}
+                      alt="Emblema oficial de Cabalgatas Menque"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover -translate-x-[0.9%] translate-y-[3%] scale-[1.09]"
+                    />
+                  </div>
                 </div>
               </div>
             </div>

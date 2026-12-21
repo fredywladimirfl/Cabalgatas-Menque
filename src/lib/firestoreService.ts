@@ -869,11 +869,11 @@ export async function fetchSiteSettings(): Promise<SiteSettingsRecord> {
       latitude:
         typeof data.latitude === 'number' && data.latitude >= -90 && data.latitude <= 90
           ? data.latitude
-          : undefined,
+          : DEFAULT_SITE_SETTINGS.latitude,
       longitude:
         typeof data.longitude === 'number' && data.longitude >= -180 && data.longitude <= 180
           ? data.longitude
-          : undefined,
+          : DEFAULT_SITE_SETTINGS.longitude,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);

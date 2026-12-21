@@ -1376,7 +1376,7 @@ export function AdminPanelModal({
                     step="any"
                     value={setLat}
                     onChange={(e) => setSetLat(e.target.value)}
-                    placeholder="-36.5"
+                    placeholder="-36.556722"
                     className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E2DED6] rounded-lg tabular-nums"
                   />
                 </div>
@@ -1389,7 +1389,7 @@ export function AdminPanelModal({
                     step="any"
                     value={setLng}
                     onChange={(e) => setSetLng(e.target.value)}
-                    placeholder="-72.9"
+                    placeholder="-72.864361"
                     className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E2DED6] rounded-lg tabular-nums"
                   />
                 </div>

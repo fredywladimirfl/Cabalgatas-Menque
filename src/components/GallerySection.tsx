@@ -1,4 +1,4 @@
-import { Camera, Heart, Image as ImageIcon, Trash2, Upload, X } from 'lucide-react';
+import { Camera, Heart, Image as ImageIcon, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchPhotoMediaDataUrl } from '../lib/firestoreService';
@@ -9,6 +9,7 @@ import {
   CATEGORY_SHORT_LABELS,
   PhotoRecord,
 } from '../types/menque';
+import { GalleryLightbox } from './GalleryLightbox';
 
 interface GallerySectionProps {
   photos: PhotoRecord[];
@@ -105,18 +106,9 @@ export function GallerySection({
   onRetry,
 }: GallerySectionProps) {
   const { user, isAdmin } = useAuth();
-  const [lightboxPhoto, setLightboxPhoto] = useState<PhotoRecord | null>(null);
+  const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
   const [likingId, setLikingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!lightboxPhoto) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxPhoto(null);
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [lightboxPhoto]);
 
   const handleLikeClick = async (photo: PhotoRecord) => {
     setLikingId(photo.id);
@@ -131,17 +123,17 @@ export function GallerySection({
     setDeletingId(photo.id);
     try {
       await onDeletePhoto(photo);
-      if (lightboxPhoto?.id === photo.id) {
-        setLightboxPhoto(null);
+      if (lightboxPhotoId === photo.id) {
+        setLightboxPhotoId(null);
       }
     } finally {
       setDeletingId(null);
     }
   };
 
-  const activeLightbox = lightboxPhoto
-    ? photos.find((p) => p.id === lightboxPhoto.id) ?? null
-    : null;
+  const activeLightboxIndex = lightboxPhotoId
+    ? photos.findIndex((p) => p.id === lightboxPhotoId)
+    : -1;
 
   return (
     <section id="galeria" className="py-16 lg:py-24 bg-[#F4ECE0]/45 border-b border-[#E2DED6]">
@@ -260,7 +252,7 @@ export function GallerySection({
                 >
                   <button
                     type="button"
-                    onClick={() => setLightboxPhoto(photo)}
+                    onClick={() => setLightboxPhotoId(photo.id)}
                     className="block w-full text-left overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C56F34] group"
                     aria-label={`Ampliar foto: ${photo.title}`}
                   >
@@ -339,89 +331,23 @@ export function GallerySection({
         )}
       </div>
 
-      {/* Fullscreen Lightbox */}
-      {activeLightbox && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={activeLightbox.title}
-          className="fixed inset-0 z-50 bg-[#092B29]/92 backdrop-blur-sm flex items-center justify-center p-4 sm:p-8"
-          onClick={() => setLightboxPhoto(null)}
-        >
-          <div
-            className="relative max-w-4xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl grid grid-cols-1 lg:grid-cols-12 max-h-[90vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="lg:col-span-8 bg-[#092B29] flex items-center justify-center max-h-[55vh] lg:max-h-[85vh]">
-              <PhotoImage
-                photo={activeLightbox}
-                className="w-full h-full max-h-[55vh] lg:max-h-[85vh] object-contain"
-              />
-            </div>
-
-            <div className="lg:col-span-4 p-6 flex flex-col overflow-y-auto">
-              <div className="flex items-start justify-between gap-4 mb-4">
-                <p className="text-xs text-[#55635E]">
-                  <span>{CATEGORY_LABELS[activeLightbox.activityCategory]}</span>
-                  <span aria-hidden="true" className="mx-1.5">·</span>
-                  <span>{formatMonthEs(activeLightbox.takenMonth)}</span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setLightboxPhoto(null)}
-                  aria-label="Cerrar vista ampliada"
-                  className="p-2 -mr-2 -mt-2 rounded-lg text-[#55635E] hover:bg-[#F4ECE0] hover:text-[#1A2220] transition-colors cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <h3 className="font-display text-2xl font-semibold text-[#0E3D3A] mb-3">
-                {activeLightbox.title}
-              </h3>
-
-              {activeLightbox.caption && (
-                <p className="text-sm text-[#55635E] leading-relaxed mb-6">
-                  {activeLightbox.caption}
-                </p>
-              )}
-
-              <p className="text-xs text-[#55635E] mb-6">
-                Compartida por <span className="font-medium text-[#1A2220]">{activeLightbox.authorName}</span>
-              </p>
-
-              <div className="mt-auto pt-4 border-t border-[#E2DED6] flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleLikeClick(activeLightbox)}
-                  disabled={likingId === activeLightbox.id}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer tabular-nums ${
-                    likedPhotoIds.has(activeLightbox.id)
-                      ? 'bg-[#C56F34] text-white'
-                      : 'bg-[#F4ECE0] text-[#0E3D3A] hover:bg-[#E9E2D6]'
-                  }`}
-                >
-                  <Heart
-                    className={`w-4 h-4 ${likedPhotoIds.has(activeLightbox.id) ? 'fill-white' : ''}`}
-                  />
-                  <span>{activeLightbox.likeCount}</span>
-                </button>
-
-                {user && (user.uid === activeLightbox.authorId || isAdmin) && (
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteClick(activeLightbox)}
-                    disabled={deletingId === activeLightbox.id}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold text-[#9A2E26] hover:bg-[#9A2E26]/10 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span>Eliminar</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Animated Lightbox Preview Modal */}
+      {activeLightboxIndex >= 0 && (
+        <GalleryLightbox
+          photos={photos}
+          activeIndex={activeLightboxIndex}
+          likedPhotoIds={likedPhotoIds}
+          canDelete={(photo) => Boolean(user && (user.uid === photo.authorId || isAdmin))}
+          likingId={likingId}
+          deletingId={deletingId}
+          onSelectIndex={(nextIdx) => {
+            const target = photos[nextIdx];
+            if (target) setLightboxPhotoId(target.id);
+          }}
+          onToggleLike={handleLikeClick}
+          onDelete={handleDeleteClick}
+          onClose={() => setLightboxPhotoId(null)}
+        />
       )}
     </section>
   );

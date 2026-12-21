@@ -7,7 +7,9 @@ import {
   SiteSettingsRecord,
 } from '../types/menque';
 import { LiveMapView, ResolvedPlace } from './LiveMapView';
+import { TrailConditionWidget } from './TrailConditionWidget';
 import { WeatherBadge } from './WeatherBadge';
+import { WeatherForecastWidget } from './WeatherForecastWidget';
 
 interface LocationAndScheduleSectionProps {
   activities: ActivityRecord[];
@@ -170,6 +172,23 @@ export function LocationAndScheduleSection({
             />
           </div>
         </div>
+
+        {/* Full-width interactive current + 3-day weather forecast widget */}
+        <WeatherForecastWidget
+          locationLabel={settings.locationLabel}
+          mapQuery={settings.mapQuery}
+          latitude={settings.latitude}
+          longitude={settings.longitude}
+        />
+
+        {/* Trail condition status: recent rainfall, estimated mud level & optimal riding hours */}
+        <TrailConditionWidget
+          locationLabel={settings.locationLabel}
+          mapQuery={settings.mapQuery}
+          latitude={settings.latitude}
+          longitude={settings.longitude}
+          whatsappNumber={settings.whatsappNumber}
+        />
       </div>
     </section>
   );

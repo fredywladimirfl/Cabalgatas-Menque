@@ -181,6 +181,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsRecord = {
   meetingNotes: 'El punto exacto de encuentro y acceso se confirma al momento de coordinar tu reserva.',
   scheduleText: 'Fines de semana y festivos: 09:30 a 19:00 hrs · Lunes a viernes con reserva previa.',
   priceNote: 'Valores por persona. Para la ruta de 2 horas ($25.000) puedes elegir el recorrido en @cabalgatasmenque.',
+  latitude: -36.556722,
+  longitude: -72.864361,
 };
 
-export const BRAND_LOGO_PATH = '/assets/aistudio/Meta_AI_cabalgatas_menque_atardecer_20261219_165624_168c33b3.png';
+export const BRAND_LOGO_PATH = '/assets/aistudio/IMG-20261220-WA0077_5e255082.jpg';

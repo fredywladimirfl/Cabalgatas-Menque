@@ -857,11 +857,11 @@ export function LiveMapView({
   const fallbackLat =
     typeof settings.latitude === 'number' && Number.isFinite(settings.latitude)
       ? settings.latitude
-      : -36.535;
+      : -36.556722;
   const fallbackLng =
     typeof settings.longitude === 'number' && Number.isFinite(settings.longitude)
       ? settings.longitude
-      : -72.885;
+      : -72.864361;
 
   const externalDirectionsHref = (() => {
     const dest = resolvedPlace

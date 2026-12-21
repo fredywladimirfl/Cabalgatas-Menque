@@ -1,16 +1,8 @@
 import {
+  ArrowDownRight,
   Cloud,
-  CloudDrizzle,
-  CloudFog,
-  CloudLightning,
-  CloudMoon,
-  CloudRain,
-  CloudSnow,
-  CloudSun,
   Droplets,
-  Moon,
   RefreshCw,
-  Sun,
   Thermometer,
   Umbrella,
   Wind,
@@ -18,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useWeather } from '../hooks/useWeather';
-import { WeatherIconKey } from '../lib/weatherService';
+import { ForecastWeatherIcon } from './WeatherForecastWidget';
 
 interface WeatherBadgeProps {
   variant: 'hero' | 'card';
@@ -26,45 +18,6 @@ interface WeatherBadgeProps {
   mapQuery: string;
   latitude?: number;
   longitude?: number;
-}
-
-function WeatherGlyph({
-  iconKey,
-  className,
-  tone = 'dark',
-}: {
-  iconKey: WeatherIconKey;
-  className?: string;
-  tone?: 'dark' | 'light';
-}) {
-  const sunColor = tone === 'dark' ? 'text-[#F0B078]' : 'text-[#C56F34]';
-  const rainColor = tone === 'dark' ? 'text-[#9AD1DF]' : 'text-[#1F6E82]';
-  const neutralColor = tone === 'dark' ? 'text-[#E7F0EC]' : 'text-[#0E3D3A]';
-  const stormColor = tone === 'dark' ? 'text-[#F5C778]' : 'text-[#B26A18]';
-
-  switch (iconKey) {
-    case 'sun':
-      return <Sun className={`${className ?? 'w-4 h-4'} ${sunColor}`} strokeWidth={2} />;
-    case 'moon':
-      return <Moon className={`${className ?? 'w-4 h-4'} ${neutralColor}`} strokeWidth={1.9} />;
-    case 'cloud-sun':
-      return <CloudSun className={`${className ?? 'w-4 h-4'} ${sunColor}`} strokeWidth={1.9} />;
-    case 'cloud-moon':
-      return <CloudMoon className={`${className ?? 'w-4 h-4'} ${neutralColor}`} strokeWidth={1.9} />;
-    case 'fog':
-      return <CloudFog className={`${className ?? 'w-4 h-4'} ${neutralColor}`} strokeWidth={1.9} />;
-    case 'drizzle':
-      return <CloudDrizzle className={`${className ?? 'w-4 h-4'} ${rainColor}`} strokeWidth={1.9} />;
-    case 'rain':
-      return <CloudRain className={`${className ?? 'w-4 h-4'} ${rainColor}`} strokeWidth={1.9} />;
-    case 'snow':
-      return <CloudSnow className={`${className ?? 'w-4 h-4'} ${rainColor}`} strokeWidth={1.9} />;
-    case 'storm':
-      return <CloudLightning className={`${className ?? 'w-4 h-4'} ${stormColor}`} strokeWidth={1.9} />;
-    case 'cloud':
-    default:
-      return <Cloud className={`${className ?? 'w-4 h-4'} ${neutralColor}`} strokeWidth={1.9} />;
-  }
 }
 
 export function WeatherBadge({
@@ -149,7 +102,7 @@ export function WeatherBadge({
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-white border border-[#E2DED6] flex items-center justify-center shrink-0 mt-0.5">
-              <WeatherGlyph iconKey={weather.iconKey} className="w-5 h-5" tone="light" />
+              <ForecastWeatherIcon iconKey={weather.iconKey} className="w-5 h-5" tone="light" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -200,6 +153,13 @@ export function WeatherBadge({
         >
           {weather.ridingTip}
         </p>
+        <a
+          href="#pronostico-menque"
+          className="inline-flex items-center gap-1 mt-2 text-xs font-semibold text-[#0E3D3A] hover:text-[#C56F34] transition-colors"
+        >
+          <span>Ver pronóstico de 3 días y vestimenta</span>
+          <ArrowDownRight className="w-3.5 h-3.5" />
+        </a>
       </div>
     );
   }
@@ -243,7 +203,7 @@ export function WeatherBadge({
         aria-label={`Clima actual en ${weather.placeName}: ${weather.tempC} grados, ${weather.labelEs}. Ver detalles.`}
         className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/16 border border-[#FFF8EE]/20 text-[#FFF8EE] text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E89B58]"
       >
-        <WeatherGlyph iconKey={weather.iconKey} className="w-4 h-4 shrink-0" tone="dark" />
+        <ForecastWeatherIcon iconKey={weather.iconKey} className="w-4 h-4 shrink-0" tone="dark" />
         <span className="tabular-nums font-semibold">{weather.tempC}°C</span>
         <span className="text-[#D7E1DD] font-normal hidden sm:inline">
           · {weather.labelEs}
@@ -330,6 +290,37 @@ export function WeatherBadge({
             </p>
           )}
 
+          {weather.dailyForecast.length > 1 && (
+            <div className="pt-2.5 mt-2.5 border-t border-[#E2DED6]">
+              <p className="text-[11px] font-semibold text-[#0E3D3A] mb-2">
+                Próximos 3 días
+              </p>
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                {weather.dailyForecast.slice(1, 4).map((day) => (
+                  <div
+                    key={day.dateIso}
+                    className="rounded-xl bg-white border border-[#E2DED6]/80 px-1.5 py-2"
+                  >
+                    <p className="text-[10px] font-semibold text-[#0E3D3A] truncate">
+                      {day.dayLabel}
+                    </p>
+                    <div className="flex justify-center my-1">
+                      <ForecastWeatherIcon
+                        iconKey={day.iconKey}
+                        className="w-4 h-4"
+                        tone="light"
+                      />
+                    </div>
+                    <p className="text-[11px] tabular-nums">
+                      <span className="font-semibold text-[#0E3D3A]">{day.tempMaxC}°</span>
+                      <span className="text-[#55635E]"> / {day.tempMinC}°</span>
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <p
             className={`text-xs leading-relaxed pt-2.5 ${
               weather.isCaution ? 'text-[#9A4E1A] font-medium' : 'text-[#55635E]'
@@ -337,6 +328,15 @@ export function WeatherBadge({
           >
             {weather.ridingTip}
           </p>
+
+          <a
+            href="#pronostico-menque"
+            onClick={() => setOpen(false)}
+            className="inline-flex items-center gap-1 mt-2 text-xs font-semibold text-[#0E3D3A] hover:text-[#C56F34] transition-colors"
+          >
+            <span>Ver pronóstico y vestimenta sugerida</span>
+            <ArrowDownRight className="w-3.5 h-3.5" />
+          </a>
         </div>
       )}
     </div>

@@ -506,7 +506,7 @@ export function LeafletInteractiveMap({
               </span>
             </p>
             <p className="text-xs text-[#55635E] leading-relaxed mt-0.5 tabular-nums">
-              Menque, Tomé, Región del Biobío, Chile · {lat.toFixed(3)}, {lng.toFixed(3)}
+              Menque, Tomé, Región del Biobío, Chile · {lat.toFixed(5)}, {lng.toFixed(5)}
             </p>
           </div>
 
