@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "Activity": {
+      "title": "Activity",
+      "description": "Experiencia o actividad guiada ofrecida por Cabalgatas Menque.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "category": {
+          "type": "string",
+          "enum": ["cabalgata_trekking", "paseo_aire_libre", "equinoterapia", "otras_actividades"]
+        },
+        "summary": { "type": "string", "minLength": 10, "maxLength": 360 },
+        "duration": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "difficulty": {
+          "type": "string",
+          "enum": ["suave", "moderada", "aventura", "terapeutica"]
+        },
+        "priceLabel": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "highlights": { "type": "array", "description": "Lista acotada de hasta 6 puntos destacados." },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "summary", "duration", "difficulty", "priceLabel", "highlights", "sortOrder", "active", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Calificación y reseña pública dejada por un visitante verificado.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "authorInitials": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "activityCategory": {
+          "type": "string",
+          "enum": ["cabalgata_trekking", "paseo_aire_libre", "equinoterapia", "otras_actividades"]
+        },
+        "rating": { "type": "integer" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "comment": { "type": "string", "minLength": 10, "maxLength": 800 },
+        "visitMonth": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+        "ownerReply": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "ownerRepliedAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["publicada", "oculta"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorInitials", "activityCategory", "rating", "title", "comment", "visitMonth", "status", "createdAt", "updatedAt"]
+    },
+    "Photo": {
+      "title": "Photo",
+      "description": "Metadatos livianos de una fotografía publicada en la galería comunitaria.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "caption": { "type": "string", "minLength": 0, "maxLength": 260 },
+        "activityCategory": {
+          "type": "string",
+          "enum": ["cabalgata_trekking", "paseo_aire_libre", "equinoterapia", "otras_actividades"]
+        },
+        "sourceType": { "type": "string", "enum": ["upload", "url"] },
+        "externalUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "hasMediaDoc": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["publicada", "oculta"] },
+        "likeCount": { "type": "integer" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "takenMonth": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^\\d{4}-(0[1-9]|1[0-2])$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "caption", "activityCategory", "sourceType", "externalUrl", "hasMediaDoc", "isFeatured", "status", "likeCount", "width", "height", "takenMonth", "createdAt", "updatedAt"]
+    },
+    "PhotoMedia": {
+      "title": "PhotoMedia",
+      "description": "Imagen JPEG/WebP comprimida separada de los metadatos de galería.",
+      "type": "object",
+      "properties": {
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/webp"] },
+        "dataUrl": { "type": "string", "minLength": 100, "maxLength": 280000, "pattern": "^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$" },
+        "byteSize": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["photoId", "authorId", "mimeType", "dataUrl", "byteSize", "createdAt"]
+    },
+    "PhotoLike": {
+      "title": "PhotoLike",
+      "description": "Registro único de me gusta de un usuario sobre una foto.",
+      "type": "object",
+      "properties": {
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["photoId", "userId", "createdAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Solicitud privada de reserva o consulta con datos personales aislados.",
+      "type": "object",
+      "properties": {
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "contactEmail": { "type": "string", "minLength": 5, "maxLength": 120, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 25, "pattern": "^[+0-9 ()\\-]{6,25}$" },
+        "activityCategory": {
+          "type": "string",
+          "enum": ["cabalgata_trekking", "paseo_aire_libre", "equinoterapia", "otras_actividades"]
+        },
+        "preferredDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "groupSize": { "type": "integer" },
+        "message": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["nueva", "contactada", "confirmada", "cerrada"] },
+        "adminNotes": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "couponCode": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]{3,24}$" },
+        "discountType": { "type": "string", "enum": ["percent", "fixed"] },
+        "discountValue": { "type": "integer" },
+        "discountLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requesterId", "fullName", "contactEmail", "phone", "activityCategory", "preferredDate", "groupSize", "message", "status", "createdAt", "updatedAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Cupón de descuento o código promocional aplicable a solicitudes de reserva.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]{3,24}$" },
+        "description": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "discountType": { "type": "string", "enum": ["percent", "fixed"] },
+        "discountValue": { "type": "integer" },
+        "applicableCategory": {
+          "type": "string",
+          "enum": ["todas", "cabalgata_trekking", "paseo_aire_libre", "equinoterapia", "otras_actividades"]
+        },
+        "minGroupSize": { "type": "integer" },
+        "expiresAt": { "type": "string", "minLength": 0, "maxLength": 10, "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}$" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "description", "discountType", "discountValue", "applicableCategory", "minGroupSize", "expiresAt", "maxUses", "usedCount", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Documento de rol de administrador de solo lectura.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["uid"]
+    },
+    "AdminEmail": {
+      "title": "AdminEmail",
+      "description": "Correo electrónico verificado autorizado para administrar Cabalgatas Menque.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 120, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "label": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "label", "addedBy", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Configuración pública de contacto, WhatsApp, horarios y ubicación de Cabalgatas Menque.",
+      "type": "object",
+      "properties": {
+        "contactName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "contactEmail": { "type": "string", "minLength": 0, "maxLength": 120, "pattern": "^$|^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "instagramHandle": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "whatsappNumber": { "type": "string", "minLength": 0, "maxLength": 25, "pattern": "^$|^[+0-9 ()\\-]{6,25}$" },
+        "whatsappMessage": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "locationLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "mapQuery": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "meetingNotes": { "type": "string", "minLength": 0, "maxLength": 280 },
+        "scheduleText": { "type": "string", "minLength": 0, "maxLength": 280 },
+        "priceNote": { "type": "string", "minLength": 0, "maxLength": 280 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["whatsappNumber", "whatsappMessage", "locationLabel", "mapQuery", "meetingNotes", "scheduleText", "priceNote", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/Activity" },
+      "description": "Catálogo público de experiencias guiadas."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Reseñas y calificaciones públicas sin datos personales sensibles."
+    },
+    "/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/Photo" },
+      "description": "Metadatos de fotografías de la galería comunitaria."
+    },
+    "/photoMedia/{photoId}": {
+      "schema": { "$ref": "#/entities/PhotoMedia" },
+      "description": "Contenido binario comprimido en data URL separado de los metadatos."
+    },
+    "/photoLikes/{likeId}": {
+      "schema": { "$ref": "#/entities/PhotoLike" },
+      "description": "Registro de me gusta único por foto y usuario."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "Solicitudes de reserva privadas con PII protegida."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Registro confiable de administradores por UID."
+    },
+    "/adminEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AdminEmail" },
+      "description": "Administradores delegados gestionados por correo electrónico verificado."
+    },
+    "/siteSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Configuración pública de negocio editable solo por administrador."
+    },
+    "/coupons/{couponCode}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Cupones de descuento consultables por código exacto y gestionados solo por administrador."
+    }
+  }
+}

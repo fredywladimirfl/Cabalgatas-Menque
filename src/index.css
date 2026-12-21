@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --color-pine: #0E3D3A;
+  --color-pine-deep: #092B29;
+  --color-pine-soft: #17524E;
+  --color-ochre: #C56F34;
+  --color-ochre-warm: #DC8341;
+  --color-ochre-dark: #A65724;
+  --color-parchment: #F4ECE0;
+  --color-sand: #F7F1E7;
+  --color-canvas: #FAF9F6;
+  --color-surface: #FFFFFF;
+  --color-line: #E2DED6;
+  --color-ink: #1A2220;
+  --color-muted: #55635E;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes ribbon-scroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-ribbon {
+  display: flex;
+  width: max-content;
+  animation: ribbon-scroll 34s linear infinite;
+}
+
+.animate-ribbon:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-ribbon {
+    animation: none;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

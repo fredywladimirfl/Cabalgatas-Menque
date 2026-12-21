@@ -1,0 +1,702 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ====================
+    // Global Helpers
+    // ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCouponCode(code) {
+      return code is string && code.size() >= 3 && code.size() <= 24 && code.matches('^[A-Z0-9_\\-]{3,24}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function hasTokenEmail() {
+      return isVerifiedUser()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string;
+    }
+
+    function isPrimaryOwner() {
+      return hasTokenEmail()
+        && request.auth.token.email.lower() == 'fredywladimirfl@gmail.com';
+    }
+
+    function isDelegatedAdminEmail() {
+      return hasTokenEmail()
+        && exists(/databases/$(database)/documents/adminEmails/$(request.auth.token.email.lower()));
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isPrimaryOwner() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        isDelegatedAdminEmail()
+      );
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'cabalgata_trekking',
+        'paseo_aire_libre',
+        'equinoterapia',
+        'otras_actividades'
+      ];
+    }
+
+    function isValidDifficulty(difficulty) {
+      return difficulty in ['suave', 'moderada', 'aventura', 'terapeutica'];
+    }
+
+    function isValidMonth(monthStr) {
+      return monthStr is string
+        && monthStr.size() == 7
+        && monthStr.matches('^\\d{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidDateStr(dateStr) {
+      return dateStr is string
+        && dateStr.size() == 10
+        && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 120
+        && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidPhone(phone) {
+      return phone is string
+        && phone.size() >= 6
+        && phone.size() <= 25
+        && phone.matches('^[+0-9 ()\\-]{6,25}$');
+    }
+
+    function isValidInstagram(val) {
+      return val is string
+        && val.size() <= 120
+        && (
+          val == '' ||
+          val.matches('^@?[a-zA-Z0-9._]{2,60}$') ||
+          val.matches('^https://(www\\.)?instagram\\.com/[a-zA-Z0-9._/?=&%\\-]{1,80}$')
+        );
+    }
+
+    function isValidDiscountPair(discountType, discountValue) {
+      return (discountType == 'percent' && discountValue is int && discountValue >= 1 && discountValue <= 100) ||
+        (discountType == 'fixed' && discountValue is int && discountValue >= 500 && discountValue <= 200000);
+    }
+
+    // ====================
+    // Validation Blueprints
+    // ====================
+    function isValidAdminEmailDoc(data, emailId) {
+      return data.keys().hasAll(['email', 'label', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'label', 'addedBy', 'createdAt'])
+        && isValidEmail(data.email)
+        && data.email == data.email.lower()
+        && data.email == emailId
+        && data.label is string && data.label.size() <= 60
+        && isValidId(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCoupon(data, couponCode) {
+      return data.keys().hasAll([
+          'code', 'description', 'discountType', 'discountValue',
+          'applicableCategory', 'minGroupSize', 'expiresAt',
+          'maxUses', 'usedCount', 'active', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'description', 'discountType', 'discountValue',
+          'applicableCategory', 'minGroupSize', 'expiresAt',
+          'maxUses', 'usedCount', 'active', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidCouponCode(data.code)
+        && data.code == couponCode
+        && data.description is string && data.description.size() <= 140
+        && data.discountType in ['percent', 'fixed']
+        && isValidDiscountPair(data.discountType, data.discountValue)
+        && (data.applicableCategory == 'todas' || isValidCategory(data.applicableCategory))
+        && data.minGroupSize is int && data.minGroupSize >= 1 && data.minGroupSize <= 30
+        && data.expiresAt is string && data.expiresAt.size() <= 10 && (data.expiresAt == '' || isValidDateStr(data.expiresAt))
+        && data.maxUses is int && data.maxUses >= 0 && data.maxUses <= 10000
+        && data.usedCount is int && data.usedCount >= 0 && data.usedCount <= 100000
+        && data.active is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'summary', 'duration', 'difficulty',
+          'priceLabel', 'highlights', 'sortOrder', 'active', 'ownerId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'summary', 'duration', 'difficulty',
+          'priceLabel', 'highlights', 'sortOrder', 'active', 'ownerId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && isValidCategory(data.category)
+        && data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 360
+        && data.duration is string && data.duration.size() >= 2 && data.duration.size() <= 50
+        && isValidDifficulty(data.difficulty)
+        && data.priceLabel is string && data.priceLabel.size() >= 2 && data.priceLabel.size() <= 50
+        && data.highlights is list
+        && data.highlights.size() <= 6
+        && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 100))
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100
+        && data.active is bool
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'authorInitials', 'activityCategory',
+          'rating', 'title', 'comment', 'visitMonth', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorInitials', 'activityCategory',
+          'rating', 'title', 'comment', 'visitMonth', 'status',
+          'ownerReply', 'ownerRepliedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 60
+        && data.authorInitials is string && data.authorInitials.size() >= 1 && data.authorInitials.size() <= 3
+        && isValidCategory(data.activityCategory)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 80
+        && data.comment is string && data.comment.size() >= 10 && data.comment.size() <= 800
+        && isValidMonth(data.visitMonth)
+        && data.status in ['publicada', 'oculta']
+        && (!('ownerReply' in data) || (data.ownerReply is string && data.ownerReply.size() <= 400))
+        && (!('ownerRepliedAt' in data) || data.ownerRepliedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoto(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'title', 'caption', 'activityCategory',
+          'sourceType', 'externalUrl', 'hasMediaDoc', 'isFeatured', 'status',
+          'likeCount', 'width', 'height', 'takenMonth', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'title', 'caption', 'activityCategory',
+          'sourceType', 'externalUrl', 'hasMediaDoc', 'isFeatured', 'status',
+          'likeCount', 'width', 'height', 'takenMonth', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 60
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.caption is string && data.caption.size() <= 260
+        && isValidCategory(data.activityCategory)
+        && data.sourceType in ['upload', 'url']
+        && data.externalUrl is string && data.externalUrl.size() <= 500
+        && (
+          (data.sourceType == 'upload' && data.externalUrl == '' && data.hasMediaDoc == true) ||
+          (data.sourceType == 'url' && data.hasMediaDoc == false && data.externalUrl.matches('^https://.+'))
+        )
+        && data.isFeatured is bool
+        && data.status in ['publicada', 'oculta']
+        && data.likeCount is int && data.likeCount >= 0
+        && data.width is int && data.width >= 100 && data.width <= 4000
+        && data.height is int && data.height >= 100 && data.height <= 4000
+        && isValidMonth(data.takenMonth)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhotoMedia(data, docId) {
+      return data.keys().hasAll(['photoId', 'authorId', 'mimeType', 'dataUrl', 'byteSize', 'createdAt'])
+        && data.keys().hasOnly(['photoId', 'authorId', 'mimeType', 'dataUrl', 'byteSize', 'createdAt'])
+        && isValidId(data.photoId)
+        && data.photoId == docId
+        && isValidId(data.authorId)
+        && data.mimeType in ['image/jpeg', 'image/webp']
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 100
+        && data.dataUrl.size() <= 280000
+        && data.dataUrl.matches('^data:image/(jpeg|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.byteSize is int && data.byteSize >= 100 && data.byteSize <= 280000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPhotoLike(data, likeId) {
+      return data.keys().hasAll(['photoId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['photoId', 'userId', 'createdAt'])
+        && isValidId(data.photoId)
+        && isValidId(data.userId)
+        && likeId == (data.photoId + '_' + data.userId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInquiryCouponFields(data) {
+      return (
+        !('couponCode' in data) &&
+        !('discountType' in data) &&
+        !('discountValue' in data) &&
+        !('discountLabel' in data)
+      ) || (
+        'couponCode' in data &&
+        'discountType' in data &&
+        'discountValue' in data &&
+        'discountLabel' in data &&
+        isValidCouponCode(data.couponCode) &&
+        data.discountType in ['percent', 'fixed'] &&
+        isValidDiscountPair(data.discountType, data.discountValue) &&
+        data.discountLabel is string && data.discountLabel.size() >= 2 && data.discountLabel.size() <= 60
+      );
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'requesterId', 'fullName', 'contactEmail', 'phone',
+          'activityCategory', 'preferredDate', 'groupSize', 'message',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requesterId', 'fullName', 'contactEmail', 'phone',
+          'activityCategory', 'preferredDate', 'groupSize', 'message',
+          'status', 'adminNotes', 'couponCode', 'discountType',
+          'discountValue', 'discountLabel', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.requesterId)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && isValidEmail(data.contactEmail)
+        && isValidPhone(data.phone)
+        && isValidCategory(data.activityCategory)
+        && isValidDateStr(data.preferredDate)
+        && data.groupSize is int && data.groupSize >= 1 && data.groupSize <= 30
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 600
+        && data.status in ['nueva', 'contactada', 'confirmada', 'cerrada']
+        && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 400))
+        && isValidInquiryCouponFields(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasValidAppliedCoupon(data) {
+      return !('couponCode' in data) || (
+        exists(/databases/$(database)/documents/coupons/$(data.couponCode)) &&
+        get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.active == true &&
+        get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.discountType == data.discountType &&
+        get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.discountValue == data.discountValue &&
+        data.groupSize >= get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.minGroupSize &&
+        (
+          get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.applicableCategory == 'todas' ||
+          get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.applicableCategory == data.activityCategory
+        ) &&
+        (
+          get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.maxUses == 0 ||
+          get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.usedCount < get(/databases/$(database)/documents/coupons/$(data.couponCode)).data.maxUses
+        )
+      );
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'whatsappNumber', 'whatsappMessage', 'locationLabel', 'mapQuery',
+          'meetingNotes', 'scheduleText', 'priceNote', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'contactName', 'contactEmail', 'instagramHandle',
+          'whatsappNumber', 'whatsappMessage', 'locationLabel', 'mapQuery',
+          'meetingNotes', 'scheduleText', 'priceNote', 'latitude', 'longitude',
+          'updatedAt'
+        ])
+        && (!('contactName' in data) || (data.contactName is string && data.contactName.size() <= 80))
+        && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120 && (data.contactEmail == '' || isValidEmail(data.contactEmail))))
+        && (!('instagramHandle' in data) || isValidInstagram(data.instagramHandle))
+        && data.whatsappNumber is string
+        && data.whatsappNumber.size() <= 25
+        && (data.whatsappNumber == '' || data.whatsappNumber.matches('^[+0-9 ()\\-]{6,25}$'))
+        && data.whatsappMessage is string && data.whatsappMessage.size() <= 240
+        && data.locationLabel is string && data.locationLabel.size() >= 2 && data.locationLabel.size() <= 120
+        && data.mapQuery is string && data.mapQuery.size() >= 2 && data.mapQuery.size() <= 140
+        && data.meetingNotes is string && data.meetingNotes.size() <= 280
+        && data.scheduleText is string && data.scheduleText.size() <= 280
+        && data.priceNote is string && data.priceNote.size() <= 280
+        && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
+        && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
+        && data.updatedAt is timestamp;
+    }
+
+    // ====================
+    // Admins (read-only UID lookup)
+    // ====================
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isSignedIn() && request.auth.uid == adminUid;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // ====================
+    // Delegated Admin Emails (Admin-only management, self check allowed)
+    // ====================
+    match /adminEmails/{emailId} {
+      allow get: if isVerifiedUser()
+        && isValidEmail(emailId)
+        && emailId == emailId.lower()
+        && (isAdmin() || (hasTokenEmail() && request.auth.token.email.lower() == emailId));
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidEmail(emailId)
+        && emailId == emailId.lower()
+        && isValidAdminEmailDoc(incoming(), emailId)
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidEmail(emailId)
+        && emailId == emailId.lower()
+        && isValidAdminEmailDoc(incoming(), emailId)
+        && incoming().email == existing().email
+        && incoming().addedBy == existing().addedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label']);
+
+      allow delete: if isAdmin()
+        && isValidEmail(emailId)
+        && emailId == emailId.lower()
+        && emailId != 'fredywladimirfl@gmail.com';
+    }
+
+    // ====================
+    // Discount Coupons (Exact-code get only; anti-enumeration list admin-only)
+    // ====================
+    match /coupons/{couponCode} {
+      allow get: if isValidCouponCode(couponCode) && (existing().active == true || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidCouponCode(couponCode)
+        && isValidCoupon(incoming(), couponCode)
+        && incoming().createdBy == request.auth.uid
+        && incoming().usedCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidCouponCode(couponCode)
+        && isValidCoupon(incoming(), couponCode)
+        && incoming().code == existing().code
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'description', 'discountType', 'discountValue',
+          'applicableCategory', 'minGroupSize', 'expiresAt',
+          'maxUses', 'usedCount', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidCouponCode(couponCode);
+    }
+
+    // ====================
+    // Activities Catalog
+    // ====================
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(activityId)
+        && isValidActivity(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(activityId)
+        && isValidActivity(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'summary', 'duration', 'difficulty',
+          'priceLabel', 'highlights', 'sortOrder', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(activityId);
+    }
+
+    // ====================
+    // Public Reviews & Ratings (Zero PII)
+    // ====================
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (
+        existing().status == 'publicada' ||
+        isAdmin() ||
+        (isSignedIn() && existing().authorId == request.auth.uid)
+      );
+
+      allow list: if resource.data.status == 'publicada'
+        || isAdmin()
+        || (isSignedIn() && resource.data.authorId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'publicada'
+        && !('ownerReply' in incoming())
+        && !('ownerRepliedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'ownerReply', 'ownerRepliedAt', 'status', 'updatedAt'
+          ]) && (
+            !incoming().diff(existing()).affectedKeys().hasAny(['ownerReply']) ||
+            !('ownerReply' in incoming()) ||
+            incoming().ownerRepliedAt == request.time
+          )) ||
+          (existing().authorId == request.auth.uid
+            && existing().status == 'publicada'
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'activityCategory', 'rating', 'title', 'comment', 'visitMonth', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reviewId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // ====================
+    // Photo Gallery Metadata (Compact, Zero Base64)
+    // ====================
+    match /photos/{photoId} {
+      allow get: if isValidId(photoId) && (
+        existing().status == 'publicada' ||
+        isAdmin() ||
+        (isSignedIn() && existing().authorId == request.auth.uid)
+      );
+
+      allow list: if resource.data.status == 'publicada'
+        || isAdmin()
+        || (isSignedIn() && resource.data.authorId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(photoId)
+        && isValidPhoto(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'publicada'
+        && incoming().likeCount == 0
+        && (incoming().isFeatured == false || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().hasMediaDoc == false ||
+          existsAfter(/databases/$(database)/documents/photoMedia/$(photoId))
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(photoId)
+        && isValidPhoto(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().sourceType == existing().sourceType
+        && incoming().hasMediaDoc == existing().hasMediaDoc
+        && incoming().externalUrl == existing().externalUrl
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'isFeatured', 'status', 'title', 'caption', 'activityCategory', 'updatedAt'
+          ])) ||
+          (existing().authorId == request.auth.uid
+            && existing().status == 'publicada'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'caption', 'activityCategory', 'takenMonth', 'updatedAt'
+            ])
+          ) ||
+          (existing().status == 'publicada'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likeCount', 'updatedAt'])
+            && (
+              (incoming().likeCount == existing().likeCount + 1
+                && !exists(/databases/$(database)/documents/photoLikes/$(photoId + '_' + request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/photoLikes/$(photoId + '_' + request.auth.uid))) ||
+              (incoming().likeCount == existing().likeCount - 1
+                && exists(/databases/$(database)/documents/photoLikes/$(photoId + '_' + request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/photoLikes/$(photoId + '_' + request.auth.uid)))
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(photoId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // ====================
+    // Photo Media Blobs (Separated compressed JPEG/WebP)
+    // ====================
+    match /photoMedia/{photoId} {
+      allow get: if isValidId(photoId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().authorId == request.auth.uid) ||
+        get(/databases/$(database)/documents/photos/$(photoId)).data.status == 'publicada'
+      );
+
+      allow list: if isAdmin() || (isSignedIn() && resource.data.authorId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(photoId)
+        && isValidPhotoMedia(incoming(), photoId)
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/photos/$(photoId));
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(photoId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // ====================
+    // Photo Likes (Interaction collection, 1 like per user/photo)
+    // ====================
+    match /photoLikes/{likeId} {
+      allow get: if isValidId(likeId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(likeId)
+        && isValidPhotoLike(incoming(), likeId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/photos/$(incoming().photoId))
+        && get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.status == 'publicada'
+        && getAfter(/databases/$(database)/documents/photos/$(incoming().photoId)).data.likeCount
+          == get(/databases/$(database)/documents/photos/$(incoming().photoId)).data.likeCount + 1;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(likeId)
+        && existing().userId == request.auth.uid
+        && (
+          !existsAfter(/databases/$(database)/documents/photos/$(existing().photoId)) ||
+          getAfter(/databases/$(database)/documents/photos/$(existing().photoId)).data.likeCount
+            == get(/databases/$(database)/documents/photos/$(existing().photoId)).data.likeCount - 1
+        );
+    }
+
+    // ====================
+    // Booking Inquiries (Strictly Isolated PII)
+    // ====================
+    match /inquiries/{inquiryId} {
+      allow get: if isValidId(inquiryId) && isSignedIn() && (
+        existing().requesterId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.requesterId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'nueva'
+        && !('adminNotes' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidAppliedCoupon(incoming());
+
+      allow update: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().requesterId == existing().requesterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'adminNotes', 'updatedAt'
+          ])) ||
+          (existing().requesterId == request.auth.uid
+            && existing().status == 'nueva'
+            && incoming().status == 'nueva'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'preferredDate', 'groupSize', 'message', 'phone', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    // ====================
+    // Public Site Settings (Admin-only writes, exact doc read)
+    // ====================
+    match /siteSettings/{settingsId} {
+      allow get: if isValidId(settingsId) && settingsId == 'main';
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(settingsId)
+        && settingsId == 'main'
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(settingsId)
+        && settingsId == 'main'
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'contactName', 'contactEmail', 'instagramHandle',
+          'whatsappNumber', 'whatsappMessage', 'locationLabel', 'mapQuery',
+          'meetingNotes', 'scheduleText', 'priceNote', 'latitude', 'longitude',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

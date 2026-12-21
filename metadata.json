@@ -1,0 +1,6 @@
+{
+  "name": "Cabalgatas Menque",
+  "description": "Experiencias guiadas al aire libre en Cabalgatas Menque: cabalgatas y trekking, paseos en la naturaleza, equinoterapia y actividades especiales. Galería comunitaria de fotos, reseñas verificadas y solicitudes de reserva.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
