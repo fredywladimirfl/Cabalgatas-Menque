@@ -1,5 +1,5 @@
 import { Clock, CloudSun, ExternalLink, Footprints, MapPin, MessageCircle } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DEFAULT_ROUTES } from '../data/defaultCatalog';
 import { useWeather } from '../hooks/useWeather';
 import { buildWhatsAppHref } from '../lib/firestoreService';
@@ -33,6 +33,45 @@ export function LocationAndScheduleSection({
     locationLabel: settings.locationLabel,
     mapQuery: settings.mapQuery,
   });
+
+  useEffect(() => {
+    const activateForecastTab = () => {
+      setConditionsTab('pronostico');
+      window.setTimeout(() => {
+        document
+          .getElementById('condiciones-menque')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    };
+
+    const handleHashChange = () => {
+      if (window.location.hash === '#pronostico-menque') {
+        activateForecastTab();
+      }
+    };
+
+    const handleTabEvent = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (detail === 'pronostico' || detail === 'senderos') {
+        setConditionsTab(detail);
+        window.setTimeout(() => {
+          document
+            .getElementById('condiciones-menque')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 40);
+      }
+    };
+
+    if (window.location.hash === '#pronostico-menque') {
+      setConditionsTab('pronostico');
+    }
+    window.addEventListener('hashchange', handleHashChange);
+    window.addEventListener('menque:show-conditions-tab', handleTabEvent);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('menque:show-conditions-tab', handleTabEvent);
+    };
+  }, []);
 
   const visibleRoutes = routes.length > 0 ? routes : DEFAULT_ROUTES;
 

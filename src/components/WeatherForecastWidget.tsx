@@ -86,7 +86,7 @@ export function WeatherForecastWidget({
     return (
       <div
         id="pronostico-menque"
-        className="mt-10 rounded-2xl border border-[#E2DED6] bg-[#FAF9F6] p-6 sm:p-8 scroll-mt-24"
+        className="mt-4 rounded-2xl border border-[#E2DED6] bg-[#FAF9F6] p-6 sm:p-8 scroll-mt-24"
         aria-live="polite"
       >
         <div className="flex items-center justify-between gap-4 pb-6 border-b border-[#E2DED6]">
@@ -112,7 +112,7 @@ export function WeatherForecastWidget({
     return (
       <div
         id="pronostico-menque"
-        className="mt-10 rounded-2xl border border-[#E2DED6] bg-[#FAF9F6] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 scroll-mt-24"
+        className="mt-4 rounded-2xl border border-[#E2DED6] bg-[#FAF9F6] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 scroll-mt-24"
       >
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-white border border-[#E2DED6] flex items-center justify-center shrink-0">
@@ -154,7 +154,7 @@ export function WeatherForecastWidget({
   return (
     <div
       id="pronostico-menque"
-      className="mt-10 rounded-2xl border border-[#E2DED6] bg-[#FAF9F6] overflow-hidden scroll-mt-24"
+      className="mt-4 rounded-2xl border border-[#E2DED6] bg-[#FAF9F6] overflow-hidden scroll-mt-24"
     >
       {/* Header strip */}
       <div className="px-6 sm:px-8 py-5 border-b border-[#E2DED6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">

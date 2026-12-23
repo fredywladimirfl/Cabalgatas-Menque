@@ -155,6 +155,11 @@ export function WeatherBadge({
         </p>
         <a
           href="#pronostico-menque"
+          onClick={() => {
+            window.dispatchEvent(
+              new CustomEvent('menque:show-conditions-tab', { detail: 'pronostico' })
+            );
+          }}
           className="inline-flex items-center gap-1 mt-2 text-xs font-semibold text-[#0E3D3A] hover:text-[#C56F34] transition-colors"
         >
           <span>Ver pronóstico de 3 días y vestimenta</span>
@@ -331,7 +336,12 @@ export function WeatherBadge({
 
           <a
             href="#pronostico-menque"
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              setOpen(false);
+              window.dispatchEvent(
+                new CustomEvent('menque:show-conditions-tab', { detail: 'pronostico' })
+              );
+            }}
             className="inline-flex items-center gap-1 mt-2 text-xs font-semibold text-[#0E3D3A] hover:text-[#C56F34] transition-colors"
           >
             <span>Ver pronóstico y vestimenta sugerida</span>
