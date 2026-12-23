@@ -22,10 +22,16 @@ import {
   Navigation,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  resolveTrailStopCoords,
+  TRAIL_MAP_ROUTES,
+  TrailMapRoute,
+  TrailScenicStop,
+} from '../data/trailStops';
 import { distanceMetersBetween, formatDistanceKm, formatDurationEs, LatLngPoint } from '../lib/geo';
 import { buildWhatsAppHref } from '../lib/firestoreService';
-import { SiteSettingsRecord } from '../types/menque';
+import { SiteSettingsRecord, TrailStopOverride } from '../types/menque';
 import { LeafletInteractiveMap } from './LeafletInteractiveMap';
 
 const MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
@@ -39,54 +45,7 @@ export interface ResolvedPlace {
   address: string;
 }
 
-interface TrailPreset {
-  id: string;
-  shortLabel: string;
-  title: string;
-  duration: string;
-  priceLabel: string;
-  searchQuery: string | null;
-  note: string;
-}
-
-const TRAIL_PRESETS: TrailPreset[] = [
-  {
-    id: 'encuentro',
-    shortLabel: 'Punto inicio',
-    title: 'Cabalgatas Menque',
-    duration: 'Salida principal',
-    priceLabel: 'Desde $5.000 p/p',
-    searchQuery: null,
-    note: 'Lugar de encuentro y preparación junto al guía local. Se confirma la dirección exacta al reservar.',
-  },
-  {
-    id: 'ex_linea',
-    shortLabel: 'Ex Línea Férrea',
-    title: 'Ruta Ex Línea Férrea',
-    duration: '15 min · 30 min · 1 h',
-    priceLabel: '$5.000 a $15.000 p/p',
-    searchQuery: 'Ex Línea Férrea Menque, Chile',
-    note: 'Paseo tranquilo ideal para familias, niñas, niños y primeros recorridos a caballo.',
-  },
-  {
-    id: 'cascada',
-    shortLabel: 'La Cascada',
-    title: 'La Cascada de Menque',
-    duration: '3 horas y media',
-    priceLabel: '$40.000 p/p',
-    searchQuery: 'Cascada de Menque, Chile',
-    note: 'Salida estrella entre bosques y miradores hacia la cascada, con paradas para fotografías.',
-  },
-  {
-    id: 'montana',
-    shortLabel: 'La Montaña',
-    title: 'La Montaña Chilena de Menque',
-    duration: '4 horas y media',
-    priceLabel: '$50.000 p/p',
-    searchQuery: 'Montaña Chilena Menque, Chile',
-    note: 'Aventura completa por senderos de altura y vistas abiertas del paisaje rural.',
-  },
-];
+const TRAIL_PRESETS: TrailMapRoute[] = TRAIL_MAP_ROUTES;
 
 interface UserGpsPosition {
   lat: number;
@@ -140,6 +99,22 @@ interface MapsSdkInstance {
       setRadius: (radius: number) => void;
       setMap: (map: unknown | null) => void;
     };
+    Polyline?: new (opts: {
+      map: unknown;
+      path: LatLngPoint[];
+      geodesic?: boolean;
+      strokeColor: string;
+      strokeOpacity: number;
+      strokeWeight: number;
+      icons?: Array<{
+        icon: { path: string; strokeOpacity: number; scale: number; strokeColor: string };
+        offset: string;
+        repeat: string;
+      }>;
+      zIndex?: number;
+    }) => {
+      setMap: (map: unknown | null) => void;
+    };
   };
 }
 
@@ -166,7 +141,10 @@ interface LiveMapInnerProps {
   mapType: MapLayerType;
   userGps: UserGpsPosition | null;
   routeOrigin: LatLngPoint | null;
-  activeTrail: TrailPreset;
+  activeTrail: TrailMapRoute;
+  trailStopOverrides?: TrailStopOverride[];
+  activeStopId: string | null;
+  onSelectStop: (stopId: string | null) => void;
   onResolved: (place: ResolvedPlace | null) => void;
   onRouteSummary: (summary: RouteSummary | null) => void;
   onRouteStatus: (status: { loading: boolean; error: string | null }) => void;
@@ -184,6 +162,9 @@ function LiveMapInner({
   userGps,
   routeOrigin,
   activeTrail,
+  trailStopOverrides,
+  activeStopId,
+  onSelectStop,
   onResolved,
   onRouteSummary,
   onRouteStatus,
@@ -203,6 +184,7 @@ function LiveMapInner({
 
   const lastSearchedKeyRef = useRef<string | null>(null);
   const trailCacheRef = useRef<Record<string, ResolvedPlace | null>>({});
+  const trailPolylineRef = useRef<{ setMap: (map: unknown | null) => void } | null>(null);
   const accuracyCircleRef = useRef<{
     setCenter: (center: LatLngPoint) => void;
     setRadius: (radius: number) => void;
@@ -500,11 +482,67 @@ function LiveMapInner({
     }
   }, [map, gpsLat, gpsLng, gpsAccuracy]);
 
+  // Draw dashed referential scenic trail polyline anchored to base coords
+  const baseLatForTrail = resolved?.lat ?? savedLat ?? -36.556722;
+  const baseLngForTrail = resolved?.lng ?? savedLng ?? -72.864361;
+
+  useEffect(() => {
+    if (!map) return;
+    trailPolylineRef.current?.setMap(null);
+    trailPolylineRef.current = null;
+
+    if (activeTrail.stops.length <= 1) return;
+    const PolylineCtor = getGlobalGoogle()?.maps?.Polyline;
+    if (!PolylineCtor) return;
+
+    const path = activeTrail.stops.map((s) =>
+      resolveTrailStopCoords(s, baseLatForTrail, baseLngForTrail, trailStopOverrides)
+    );
+    trailPolylineRef.current = new PolylineCtor({
+      map,
+      path,
+      geodesic: true,
+      strokeColor: activeTrail.color,
+      strokeOpacity: 0,
+      strokeWeight: 4,
+      zIndex: 12,
+      icons: [
+        {
+          icon: {
+            path: 'M 0,-1 0,1',
+            strokeOpacity: 0.95,
+            scale: 3.2,
+            strokeColor: activeTrail.color,
+          },
+          offset: '0',
+          repeat: '16px',
+        },
+      ],
+    });
+
+    return () => {
+      trailPolylineRef.current?.setMap(null);
+      trailPolylineRef.current = null;
+    };
+  }, [map, activeTrail, baseLatForTrail, baseLngForTrail, trailStopOverrides]);
+
+  // Pan cleanly when user clicks a scenic stop pill
+  useEffect(() => {
+    if (!map || !activeStopId) return;
+    const stop = activeTrail.stops.find((s) => s.id === activeStopId);
+    if (!stop) return;
+    const pt = resolveTrailStopCoords(stop, baseLatForTrail, baseLngForTrail, trailStopOverrides);
+    map.panTo(pt);
+    if (stop.kind === 'inicio') setInfoOpen(true);
+  }, [map, activeStopId, activeTrail, baseLatForTrail, baseLngForTrail, trailStopOverrides]);
+
   // Cleanup circle & polylines on unmount
   useEffect(() => {
     return () => {
       accuracyCircleRef.current?.setMap(null);
       accuracyCircleRef.current = null;
+      trailPolylineRef.current?.setMap(null);
+      trailPolylineRef.current = null;
       routePolylinesRef.current.forEach((p) => p.setMap(null));
       routePolylinesRef.current = [];
     };
@@ -704,6 +742,38 @@ function LiveMapInner({
         </InfoWindow>
       )}
 
+      {/* Numbered scenic stop markers for active referential trail */}
+      {activeTrail.stops.length > 1 &&
+        activeTrail.stops
+          .filter((s: TrailScenicStop) => s.kind !== 'inicio')
+          .map((stop: TrailScenicStop) => {
+            const pt = resolveTrailStopCoords(stop, baseLatForTrail, baseLngForTrail, trailStopOverrides);
+            const isSelected = activeStopId === stop.id;
+            return (
+              <AdvancedMarker
+                key={stop.id}
+                position={pt}
+                title={`${stop.order}. ${stop.label}`}
+                zIndex={isSelected ? 45 : 30}
+                onClick={() => onSelectStop(stop.id)}
+              >
+                <div
+                  className="flex items-center justify-center rounded-full font-bold shadow-md transition-transform"
+                  style={{
+                    width: isSelected ? 30 : 24,
+                    height: isSelected ? 30 : 24,
+                    fontSize: isSelected ? 12 : 11,
+                    backgroundColor: isSelected ? '#FAF9F6' : activeTrail.color,
+                    border: `2.5px solid ${isSelected ? activeTrail.color : '#FAF9F6'}`,
+                    color: isSelected ? activeTrail.color : '#FFFFFF',
+                  }}
+                >
+                  {stop.order}
+                </div>
+              </AdvancedMarker>
+            );
+          })}
+
       {userGps && (
         <AdvancedMarker
           position={{ lat: userGps.lat, lng: userGps.lng }}
@@ -740,6 +810,7 @@ export function LiveMapView({
   const [mapType, setMapType] = useState<MapLayerType>('hybrid');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTrailId, setActiveTrailId] = useState<string>('encuentro');
+  const [activeStopId, setActiveStopId] = useState<string | null>(null);
 
   const [gpsActive, setGpsActive] = useState(false);
   const [gpsConnecting, setGpsConnecting] = useState(false);
@@ -760,7 +831,11 @@ export function LiveMapView({
   const watchIdRef = useRef<number | null>(null);
   const lastRouteOriginRef = useRef<LatLngPoint | null>(null);
 
-  const activeTrail = TRAIL_PRESETS.find((t) => t.id === activeTrailId) ?? TRAIL_PRESETS[0];
+  const activeTrail = useMemo(
+    () => TRAIL_PRESETS.find((t) => t.id === activeTrailId) ?? TRAIL_PRESETS[0],
+    [activeTrailId]
+  );
+  const selectedStop = activeTrail.stops.find((s) => s.id === activeStopId) ?? null;
 
   const stopGpsTracking = useCallback(() => {
     if (watchIdRef.current !== null && 'geolocation' in navigator) {
@@ -930,6 +1005,9 @@ export function LiveMapView({
               userGps={userGps}
               routeOrigin={routeOrigin}
               activeTrail={activeTrail}
+              trailStopOverrides={settings.trailStopOverrides}
+              activeStopId={activeStopId}
+              onSelectStop={setActiveStopId}
               onResolved={onResolvedPlace}
               onRouteSummary={setRouteSummary}
               onRouteStatus={setRouteStatus}
@@ -1083,7 +1161,10 @@ export function LiveMapView({
                 <button
                   key={trail.id}
                   type="button"
-                  onClick={() => setActiveTrailId(trail.id)}
+                  onClick={() => {
+                    setActiveTrailId(trail.id);
+                    setActiveStopId(null);
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     activeTrailId === trail.id
                       ? 'bg-[#C56F34] text-white'
@@ -1095,20 +1176,50 @@ export function LiveMapView({
               ))}
             </div>
 
+            {activeTrail.stops.length > 1 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {activeTrail.stops.map((stop) => {
+                  const isSelected = activeStopId === stop.id;
+                  return (
+                    <button
+                      key={stop.id}
+                      type="button"
+                      onClick={() => setActiveStopId(stop.id)}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isSelected
+                          ? 'bg-[#0E3D3A] text-white border-[#0E3D3A]'
+                          : 'bg-[#FAF9F6] text-[#1A2220] border-[#E2DED6] hover:bg-[#F4ECE0]'
+                      }`}
+                    >
+                      <span
+                        className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full text-[9px] font-bold text-white"
+                        style={{ backgroundColor: isSelected ? '#C56F34' : activeTrail.color }}
+                      >
+                        {stop.order}
+                      </span>
+                      <span>{stop.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#E2DED6]/80">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                   <p className="text-xs sm:text-sm font-semibold text-[#0E3D3A] truncate">
-                    {activeTrail.title}
+                    {selectedStop ? `${selectedStop.order}. ${selectedStop.label}` : activeTrail.title}
                   </p>
                   <span className="text-[11px] font-medium text-[#C56F34] tabular-nums">
                     {activeTrail.duration} · {activeTrail.priceLabel}
                   </span>
                 </div>
                 <p className="text-[11px] text-[#55635E] leading-snug mt-0.5 line-clamp-2">
-                  {trailLookup.loading
-                    ? 'Buscando referencia del sendero en el mapa...'
-                    : trailLookup.note || activeTrail.note}
+                  {selectedStop
+                    ? `${selectedStop.description} (parada referencial)`
+                    : trailLookup.loading
+                      ? 'Buscando referencia del sendero en el mapa...'
+                      : trailLookup.note || `${activeTrail.note} (Trazado referencial)`}
                 </p>
               </div>
 

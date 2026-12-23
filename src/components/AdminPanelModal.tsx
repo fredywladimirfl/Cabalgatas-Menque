@@ -1,12 +1,14 @@
-import { Check, Copy, Eye, EyeOff, Plus, ShieldCheck, Star, Tag, Trash2, UserPlus, X } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, MessageCircle, Plus, ShieldCheck, Star, Tag, Trash2, UserPlus, X } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import {
   addAdminEmailAsAdmin,
+  buildWhatsAppHref,
   createCouponAsAdmin,
   fetchAdminEmailsAsAdmin,
   fetchAllCouponsAsAdmin,
   fetchAllInquiriesAsAdmin,
+  fetchAllVouchersAsAdmin,
   moderatePhotoAsAdmin,
   removeActivity,
   removeAdminEmailAsAdmin,
@@ -19,17 +21,20 @@ import {
   seedDefaultActivitiesForAdmin,
   setCouponActiveAsAdmin,
   setReviewStatusAsAdmin,
+  syncSlotAvailabilityForDateAsAdmin,
   updateAdminEmailLabelAsAdmin,
   updateCouponAsAdmin,
   updateInquiryAsAdmin,
 } from '../lib/firestoreService';
 import {
+  formatClp,
   formatDateEs,
   formatDiscountLabel,
   formatMonthEs,
   getTodayDateStr,
   LIMITS,
   normalizeCouponCode,
+  REGEX,
 } from '../lib/validation';
 import {
   ActivityCategory,
@@ -47,13 +52,22 @@ import {
   InquiryStatus,
   PhotoRecord,
   ReviewRecord,
+  RoutePricingItem,
   SiteSettingsRecord,
+  VoucherRecord,
 } from '../types/menque';
+import {
+  AdminParadasGpsTab,
+  AdminResumenTab,
+  AdminRutasTab,
+  AdminVouchersTab,
+} from './AdminExtraTabs';
 
 interface AdminPanelModalProps {
   open: boolean;
   onClose: () => void;
   activities: ActivityRecord[];
+  routes: RoutePricingItem[];
   reviews: ReviewRecord[];
   photos: PhotoRecord[];
   settings: SiteSettingsRecord;
@@ -61,12 +75,24 @@ interface AdminPanelModalProps {
   onRefreshAll: () => Promise<void>;
 }
 
-type AdminTab = 'solicitudes' | 'cupones' | 'resenas' | 'galeria' | 'actividades' | 'negocio' | 'admins';
+type AdminTab =
+  | 'resumen'
+  | 'solicitudes'
+  | 'vouchers'
+  | 'cupones'
+  | 'rutas'
+  | 'paradas'
+  | 'resenas'
+  | 'galeria'
+  | 'actividades'
+  | 'negocio'
+  | 'admins';
 
 export function AdminPanelModal({
   open,
   onClose,
   activities,
+  routes,
   reviews,
   photos,
   settings,
@@ -74,7 +100,7 @@ export function AdminPanelModal({
   onRefreshAll,
 }: AdminPanelModalProps) {
   const { user, isAdmin } = useAuth();
-  const [tab, setTab] = useState<AdminTab>('solicitudes');
+  const [tab, setTab] = useState<AdminTab>('resumen');
   const [inquiries, setInquiries] = useState<InquiryRecord[]>([]);
   const [loadingInq, setLoadingInq] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -111,7 +137,20 @@ export function AdminPanelModal({
   const [setPriceNote, setSetPriceNote] = useState(settings.priceNote);
   const [setLat, setSetLat] = useState(settings.latitude !== undefined ? String(settings.latitude) : '');
   const [setLng, setSetLng] = useState(settings.longitude !== undefined ? String(settings.longitude) : '');
+  const [blockedDates, setBlockedDates] = useState<string[]>(settings.blockedDates ?? []);
+  const [newBlockedDate, setNewBlockedDate] = useState('');
+  const [maxGuestsPerSlot, setMaxGuestsPerSlot] = useState(
+    String(settings.maxGuestsPerSlot ?? 10)
+  );
+  const [paymentUrl, setPaymentUrl] = useState(settings.paymentUrl ?? '');
+  const [paymentInstructions, setPaymentInstructions] = useState(
+    settings.paymentInstructions ?? ''
+  );
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // Vouchers state
+  const [vouchers, setVouchers] = useState<VoucherRecord[]>([]);
+  const [loadingVouchers, setLoadingVouchers] = useState(false);
 
   // Delegated admins state
   const [adminEmails, setAdminEmails] = useState<AdminEmailRecord[]>([]);
@@ -190,12 +229,26 @@ export function AdminPanelModal({
     }
   }, [isAdmin]);
 
+  const loadVouchers = useCallback(async () => {
+    if (!isAdmin) return;
+    setLoadingVouchers(true);
+    try {
+      const list = await fetchAllVouchersAsAdmin();
+      setVouchers(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudieron cargar los vouchers.');
+    } finally {
+      setLoadingVouchers(false);
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
     if (!open || !isAdmin) return;
     setError(null);
     setFeedback(null);
     void loadInquiries();
     void loadCoupons();
+    void loadVouchers();
     void loadAdminEmails();
     const initialReplies: Record<string, string> = {};
     for (const r of reviews) {
@@ -214,7 +267,11 @@ export function AdminPanelModal({
     setSetPriceNote(settings.priceNote);
     setSetLat(settings.latitude !== undefined ? String(settings.latitude) : '');
     setSetLng(settings.longitude !== undefined ? String(settings.longitude) : '');
-  }, [open, isAdmin, loadInquiries, loadCoupons, loadAdminEmails, reviews, settings]);
+    setBlockedDates(settings.blockedDates ?? []);
+    setMaxGuestsPerSlot(String(settings.maxGuestsPerSlot ?? 10));
+    setPaymentUrl(settings.paymentUrl ?? '');
+    setPaymentInstructions(settings.paymentInstructions ?? '');
+  }, [open, isAdmin, loadInquiries, loadCoupons, loadVouchers, loadAdminEmails, reviews, settings]);
 
   useEffect(() => {
     if (!open) return;
@@ -240,11 +297,32 @@ export function AdminPanelModal({
         previousStatus: inq.status,
         couponCode: inq.couponCode,
       });
+
+      // Automatically sync non-PII aggregated slot availability when confirmation status changes
+      if (nextStatus !== inq.status && (nextStatus === 'confirmada' || inq.status === 'confirmada')) {
+        const slotTotals: Record<string, number> = {};
+        inquiries.forEach((item) => {
+          const effStatus = item.id === inq.id ? nextStatus : item.status;
+          if (
+            effStatus === 'confirmada' &&
+            item.preferredDate === inq.preferredDate &&
+            item.preferredTimeSlot &&
+            item.preferredTimeSlot !== 'A convenir'
+          ) {
+            slotTotals[item.preferredTimeSlot] =
+              (slotTotals[item.preferredTimeSlot] ?? 0) + item.groupSize;
+          }
+        });
+        await syncSlotAvailabilityForDateAsAdmin(inq.preferredDate, slotTotals);
+      }
+
       await Promise.all([loadInquiries(), loadCoupons()]);
       showSuccess(
         inq.couponCode && nextStatus === 'confirmada' && inq.status !== 'confirmada'
-          ? `Solicitud confirmada y uso del cupón ${inq.couponCode} contabilizado.`
-          : 'Solicitud actualizada.'
+          ? `Solicitud confirmada, cupos actualizados y uso del cupón ${inq.couponCode} contabilizado.`
+          : nextStatus === 'confirmada' && inq.status !== 'confirmada'
+            ? 'Solicitud confirmada y cupos del horario actualizados.'
+            : 'Solicitud actualizada.'
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo actualizar la solicitud.');
@@ -458,9 +536,17 @@ export function AdminPanelModal({
         priceNote: setPriceNote,
         latitude: Number.isFinite(parsedLat) ? parsedLat : undefined,
         longitude: Number.isFinite(parsedLng) ? parsedLng : undefined,
+        blockedDates,
+        maxGuestsPerSlot: Math.max(
+          LIMITS.maxGuestsPerSlotMin,
+          Math.min(LIMITS.maxGuestsPerSlotMax, Math.round(Number(maxGuestsPerSlot) || 10))
+        ),
+        paymentUrl,
+        paymentInstructions,
+        trailStopOverrides: settings.trailStopOverrides ?? [],
       });
       await onRefreshAll();
-      showSuccess('Datos de contacto y configuración guardados.');
+      showSuccess('Datos de contacto, cupos, pagos y configuración guardados.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar la configuración.');
     } finally {
@@ -542,20 +628,24 @@ export function AdminPanelModal({
           <div className="inline-flex flex-wrap gap-1 p-1 bg-[#F4ECE0] rounded-lg">
             {(
               [
+                ['resumen', 'Resumen'],
                 ['solicitudes', `Solicitudes (${inquiries.length})`],
+                ['vouchers', `Vouchers (${vouchers.length})`],
+                ['rutas', `Rutas (${routes.length})`],
+                ['paradas', 'Paradas GPS'],
                 ['cupones', `Cupones (${coupons.length})`],
                 ['resenas', `Reseñas (${reviews.length})`],
                 ['galeria', `Galería (${photos.length})`],
                 ['actividades', `Actividades (${activities.length})`],
-                ['negocio', 'Contacto y mapa'],
-                ['admins', `Administradores (${adminEmails.length + 1})`],
+                ['negocio', 'Contacto y pagos'],
+                ['admins', `Admins (${adminEmails.length + 1})`],
               ] as Array<[AdminTab, string]>
             ).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                className={`px-3.5 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors cursor-pointer tabular-nums whitespace-nowrap ${
+                className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md transition-colors cursor-pointer tabular-nums whitespace-nowrap ${
                   tab === key ? 'bg-white text-[#0E3D3A] shadow-sm' : 'text-[#55635E] hover:text-[#1A2220]'
                 }`}
               >
@@ -577,6 +667,49 @@ export function AdminPanelModal({
             </p>
           )}
 
+          {tab === 'resumen' && (
+            <AdminResumenTab
+              inquiries={inquiries}
+              coupons={coupons}
+              vouchers={vouchers}
+              routes={routes}
+              reviews={reviews}
+              photos={photos}
+              settings={settings}
+              onJumpTab={(nextTab) => setTab(nextTab)}
+            />
+          )}
+
+          {tab === 'rutas' && (
+            <AdminRutasTab
+              user={user}
+              routes={routes}
+              onRefreshRoutes={onRefreshAll}
+              onSuccess={showSuccess}
+              onError={(msg) => setError(msg)}
+            />
+          )}
+
+          {tab === 'paradas' && (
+            <AdminParadasGpsTab
+              settings={settings}
+              onRefreshAll={onRefreshAll}
+              onSuccess={showSuccess}
+              onError={(msg) => setError(msg)}
+            />
+          )}
+
+          {tab === 'vouchers' && (
+            <AdminVouchersTab
+              vouchers={vouchers}
+              loading={loadingVouchers}
+              settings={settings}
+              onRefreshVouchers={loadVouchers}
+              onSuccess={showSuccess}
+              onError={(msg) => setError(msg)}
+            />
+          )}
+
           {tab === 'solicitudes' && (
             <div className="space-y-4">
               {loadingInq ? (
@@ -586,70 +719,94 @@ export function AdminPanelModal({
                   Todavía no hay solicitudes de reserva registradas.
                 </p>
               ) : (
-                inquiries.map((inq) => (
-                  <div
-                    key={inq.id}
-                    className="bg-white border border-[#E2DED6] rounded-xl p-5 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-[#1A2220]">{inq.fullName}</p>
-                        <p className="text-xs text-[#55635E] mt-0.5 tabular-nums">
-                          {CATEGORY_LABELS[inq.activityCategory]} · {formatDateEs(inq.preferredDate)} · {inq.groupSize} pers.
-                        </p>
-                        <p className="text-xs text-[#55635E] mt-0.5">
-                          {inq.contactEmail} · {inq.phone}
-                        </p>
-                        {inq.couponCode && inq.discountLabel && (
-                          <p className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EEF6F1] border border-[#B8D8C6] text-xs font-semibold text-[#176B45] tabular-nums">
-                            <Tag className="w-3 h-3 shrink-0" />
-                            <span>
-                              Cupón {inq.couponCode} · {inq.discountLabel}
-                            </span>
+                inquiries.map((inq) => {
+                  const reminderHref = buildWhatsAppHref(
+                    inq.phone,
+                    `Hola ${inq.fullName}! Te recordamos tu salida con Cabalgatas Menque:\n• Experiencia: ${inq.routeName || CATEGORY_LABELS[inq.activityCategory]}\n• Fecha: ${formatDateEs(inq.preferredDate)}${inq.preferredTimeSlot ? ` (${inq.preferredTimeSlot})` : ''}\n• Personas: ${inq.groupSize}\n• Punto de encuentro: Menque, Tomé (36°33'24.2"S 72°51'51.7"W)\n• Sugerencia: pantalón largo, calzado cerrado y capa cortaviento. ¡Te esperamos!`
+                  );
+                  return (
+                    <div
+                      key={inq.id}
+                      className="bg-white border border-[#E2DED6] rounded-xl p-5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-[#1A2220]">{inq.fullName}</p>
+                          <p className="text-xs text-[#55635E] mt-0.5 tabular-nums">
+                            {inq.routeName || CATEGORY_LABELS[inq.activityCategory]} · {formatDateEs(inq.preferredDate)}
+                            {inq.preferredTimeSlot ? ` (${inq.preferredTimeSlot})` : ''} · {inq.groupSize} pers.
                           </p>
-                        )}
+                          <p className="text-xs text-[#55635E] mt-0.5">
+                            {inq.contactEmail} · {inq.phone}
+                            {typeof inq.estimatedTotalClp === 'number' && inq.estimatedTotalClp > 0
+                              ? ` · Total est.: ${formatClp(inq.estimatedTotalClp)}`
+                              : ''}
+                          </p>
+                          {inq.couponCode && inq.discountLabel && (
+                            <p className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EEF6F1] border border-[#B8D8C6] text-xs font-semibold text-[#176B45] tabular-nums">
+                              <Tag className="w-3 h-3 shrink-0" />
+                              <span>
+                                Cupón {inq.couponCode} · {inq.discountLabel}
+                              </span>
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {reminderHref && (
+                            <a
+                              href={reminderHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Enviar recordatorio 24h por WhatsApp al cliente"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#176B45] bg-[#EEF6F1] border border-[#B8D8C6] rounded-lg hover:bg-[#DCECE2] transition-colors whitespace-nowrap"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>Recordatorio 24h</span>
+                            </a>
+                          )}
+                          <select
+                            value={statusDrafts[inq.id] ?? inq.status}
+                            onChange={(e) =>
+                              setStatusDrafts((prev) => ({
+                                ...prev,
+                                [inq.id]: e.target.value as InquiryStatus,
+                              }))
+                            }
+                            className="px-3 py-1.5 text-xs font-medium bg-[#FAF9F6] border border-[#E2DED6] rounded-lg"
+                          >
+                            {(Object.keys(INQUIRY_STATUS_LABELS) as InquiryStatus[]).map((st) => (
+                              <option key={st} value={st}>
+                                {INQUIRY_STATUS_LABELS[st]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
-                      <select
-                        value={statusDrafts[inq.id] ?? inq.status}
-                        onChange={(e) =>
-                          setStatusDrafts((prev) => ({
-                            ...prev,
-                            [inq.id]: e.target.value as InquiryStatus,
-                          }))
-                        }
-                        className="px-3 py-1.5 text-xs font-medium bg-[#FAF9F6] border border-[#E2DED6] rounded-lg"
-                      >
-                        {(Object.keys(INQUIRY_STATUS_LABELS) as InquiryStatus[]).map((st) => (
-                          <option key={st} value={st}>
-                            {INQUIRY_STATUS_LABELS[st]}
-                          </option>
-                        ))}
-                      </select>
+                      <p className="text-sm text-[#1A2220] bg-[#FAF9F6] rounded-lg p-3">
+                        {inq.message}
+                      </p>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={noteDrafts[inq.id] ?? ''}
+                          onChange={(e) =>
+                            setNoteDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                          }
+                          maxLength={LIMITS.adminNotesMax}
+                          placeholder="Nota interna (ej: Confirmado por teléfono)"
+                          className="flex-1 px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E2DED6] rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveInquiry(inq)}
+                          className="px-4 py-2 text-xs font-semibold text-white bg-[#0E3D3A] rounded-lg hover:bg-[#092B29] cursor-pointer whitespace-nowrap"
+                        >
+                          Guardar
+                        </button>
+                      </div>
                     </div>
-                    <p className="text-sm text-[#1A2220] bg-[#FAF9F6] rounded-lg p-3">
-                      {inq.message}
-                    </p>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        value={noteDrafts[inq.id] ?? ''}
-                        onChange={(e) =>
-                          setNoteDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
-                        }
-                        maxLength={LIMITS.adminNotesMax}
-                        placeholder="Nota interna (ej: Confirmado por teléfono)"
-                        className="flex-1 px-3 py-2 text-xs bg-[#FAF9F6] border border-[#E2DED6] rounded-lg"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveInquiry(inq)}
-                        className="px-4 py-2 text-xs font-semibold text-white bg-[#0E3D3A] rounded-lg hover:bg-[#092B29] cursor-pointer whitespace-nowrap"
-                      >
-                        Guardar
-                      </button>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -1432,6 +1589,116 @@ export function AdminPanelModal({
                   maxLength={280}
                   className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E2DED6] rounded-lg resize-none"
                 />
+              </div>
+
+              {/* Blocked dates editor */}
+              <div className="pt-4 border-t border-[#E2DED6] space-y-2.5">
+                <div>
+                  <h4 className="text-xs font-semibold text-[#1A2220]">
+                    Fechas bloqueadas sin disponibilidad
+                  </h4>
+                  <p className="text-[11px] text-[#55635E]">
+                    Los clientes verán un aviso si intentan solicitar un día bloqueado (máximo {LIMITS.blockedDatesMax}).
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="date"
+                    value={newBlockedDate}
+                    min={getTodayDateStr()}
+                    onChange={(e) => setNewBlockedDate(e.target.value)}
+                    className="px-3 py-1.5 text-xs bg-[#FAF9F6] border border-[#E2DED6] rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = newBlockedDate.trim();
+                      if (!REGEX.date.test(d)) return;
+                      if (!blockedDates.includes(d) && blockedDates.length < LIMITS.blockedDatesMax) {
+                        setBlockedDates((prev) => [...prev, d].sort());
+                      }
+                      setNewBlockedDate('');
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold text-[#0E3D3A] bg-white border border-[#C9C2B6] rounded-lg hover:bg-[#F4ECE0] cursor-pointer"
+                  >
+                    Bloquear fecha
+                  </button>
+                </div>
+                {blockedDates.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {blockedDates.map((dateStr) => (
+                      <span
+                        key={dateStr}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FDF4EC] border border-[#E8C5A5] text-xs font-medium text-[#9A4E1A] tabular-nums"
+                      >
+                        <span>{formatDateEs(dateStr)}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBlockedDates((prev) => prev.filter((item) => item !== dateStr))
+                          }
+                          aria-label={`Desbloquear ${formatDateEs(dateStr)}`}
+                          className="hover:text-[#0E3D3A] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Capacity per slot & online payment / bank transfer config */}
+              <div className="pt-4 border-t border-[#E2DED6] space-y-3">
+                <div>
+                  <h4 className="text-xs font-semibold text-[#1A2220]">
+                    Cupos por franja horaria y pagos en línea
+                  </h4>
+                  <p className="text-[11px] text-[#55635E]">
+                    Los cupos se descuentan automáticamente al confirmar una solicitud. El enlace de pago y datos de transferencia son opcionales y solo se muestran si los completas.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1A2220] mb-1">
+                      Máx. personas / horario
+                    </label>
+                    <input
+                      type="number"
+                      min={LIMITS.maxGuestsPerSlotMin}
+                      max={LIMITS.maxGuestsPerSlotMax}
+                      value={maxGuestsPerSlot}
+                      onChange={(e) => setMaxGuestsPerSlot(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E2DED6] rounded-lg tabular-nums"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#1A2220] mb-1">
+                      Enlace de pago (Webpay / Mercado Pago / Flow, opcional)
+                    </label>
+                    <input
+                      type="url"
+                      value={paymentUrl}
+                      onChange={(e) => setPaymentUrl(e.target.value)}
+                      maxLength={LIMITS.paymentUrlMax}
+                      placeholder="https://link.mercadopago.cl/..."
+                      className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E2DED6] rounded-lg"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#1A2220] mb-1">
+                    Instrucciones de transferencia o abono (opcional)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={paymentInstructions}
+                    onChange={(e) => setPaymentInstructions(e.target.value)}
+                    maxLength={LIMITS.paymentInstructionsMax}
+                    placeholder="Ej: Banco, tipo de cuenta, RUT, correo de comprobante y porcentaje de abono."
+                    className="w-full px-3 py-2 text-sm bg-[#FAF9F6] border border-[#E2DED6] rounded-lg resize-none"
+                  />
+                </div>
               </div>
 
               <div className="flex justify-end pt-1">

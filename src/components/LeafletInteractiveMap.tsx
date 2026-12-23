@@ -13,7 +13,13 @@ import {
   Navigation,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  hasCustomTrailStopCoords,
+  resolveTrailStopCoords,
+  TRAIL_MAP_ROUTES,
+  TrailMapRoute,
+} from '../data/trailStops';
 import { buildWhatsAppHref } from '../lib/firestoreService';
 import { SiteSettingsRecord } from '../types/menque';
 
@@ -62,6 +68,17 @@ function createMenquePinIcon(): L.DivIcon {
   });
 }
 
+function createStopIcon(order: number, color: string, selected: boolean): L.DivIcon {
+  const size = selected ? 30 : 24;
+  return L.divIcon({
+    className: 'menque-leaflet-stop',
+    html: `<div style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:9999px;background:${selected ? '#FAF9F6' : color};border:2.5px solid ${selected ? color : '#FAF9F6'};color:${selected ? color : '#FFFFFF'};font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;font-size:${selected ? 12 : 11}px;box-shadow:0 4px 12px rgba(9,43,41,0.4);transition:transform .15s ease;">${order}</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -size / 2],
+  });
+}
+
 function createUserGpsIcon(): L.DivIcon {
   return L.divIcon({
     className: 'menque-leaflet-gps',
@@ -80,6 +97,8 @@ export function LeafletInteractiveMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const baseLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const trailLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const stopMarkersRef = useRef<Record<string, L.Marker>>({});
   const menqueMarkerRef = useRef<L.Marker | null>(null);
   const gpsMarkerRef = useRef<L.Marker | null>(null);
   const gpsCircleRef = useRef<L.Circle | null>(null);
@@ -88,6 +107,7 @@ export function LeafletInteractiveMap({
   const [layerMode, setLayerMode] = useState<LeafletLayerMode>('satelite');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTrailId, setActiveTrailId] = useState<string>(trails[0]?.id ?? 'encuentro');
+  const [activeStopId, setActiveStopId] = useState<string | null>(null);
 
   const [gpsActive, setGpsActive] = useState(false);
   const [gpsConnecting, setGpsConnecting] = useState(false);
@@ -95,6 +115,11 @@ export function LeafletInteractiveMap({
   const [userGps, setUserGps] = useState<GpsFix | null>(null);
 
   const activeTrail = trails.find((t) => t.id === activeTrailId) ?? trails[0];
+  const activeRouteData: TrailMapRoute = useMemo(
+    () =>
+      TRAIL_MAP_ROUTES.find((r) => r.id === activeTrailId) ?? TRAIL_MAP_ROUTES[0],
+    [activeTrailId]
+  );
 
   const applyBaseLayer = useCallback((map: L.Map, mode: LeafletLayerMode) => {
     if (baseLayerGroupRef.current) {
@@ -185,6 +210,8 @@ export function LeafletInteractiveMap({
       map.remove();
       mapRef.current = null;
       baseLayerGroupRef.current = null;
+      trailLayerGroupRef.current = null;
+      stopMarkersRef.current = {};
       menqueMarkerRef.current = null;
       gpsMarkerRef.current = null;
       gpsCircleRef.current = null;
@@ -206,6 +233,108 @@ export function LeafletInteractiveMap({
     if (!map) return;
     applyBaseLayer(map, layerMode);
   }, [layerMode, applyBaseLayer]);
+
+  // Draw dashed referential trail polyline and numbered scenic stop markers
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (trailLayerGroupRef.current) {
+      trailLayerGroupRef.current.remove();
+      trailLayerGroupRef.current = null;
+    }
+    stopMarkersRef.current = {};
+
+    const group = L.layerGroup();
+    const stops = activeRouteData.stops;
+
+    const overrides = settings.trailStopOverrides;
+
+    if (stops.length > 1) {
+      const coords: L.LatLngExpression[] = stops.map((stop) => {
+        const pt = resolveTrailStopCoords(stop, lat, lng, overrides);
+        return [pt.lat, pt.lng];
+      });
+
+      // Soft halo beneath dashed polyline for crisp contrast on satellite tiles
+      L.polyline(coords, {
+        color: '#FFFFFF',
+        weight: 6,
+        opacity: 0.55,
+        dashArray: '8 8',
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(group);
+
+      L.polyline(coords, {
+        color: activeRouteData.color,
+        weight: 3.5,
+        opacity: 0.95,
+        dashArray: '8 8',
+        lineCap: 'round',
+        lineJoin: 'round',
+      }).addTo(group);
+
+      stops.forEach((stop) => {
+        if (stop.kind === 'inicio') return;
+        const pt = resolveTrailStopCoords(stop, lat, lng, overrides);
+        const marker = L.marker([pt.lat, pt.lng], {
+          icon: createStopIcon(stop.order, activeRouteData.color, activeStopId === stop.id),
+          title: `${stop.order}. ${stop.label}`,
+          zIndexOffset: activeStopId === stop.id ? 400 : 250,
+        });
+        marker.bindPopup(
+          `<div style="font-family:'Plus Jakarta Sans',sans-serif;min-width:170px;">
+            <p style="margin:0 0 2px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:${activeRouteData.color};">Parada ${stop.order} · ${pt.isExact ? 'GPS exacto' : 'referencial'}</p>
+            <p style="margin:0 0 3px;font-weight:700;font-size:13px;color:#0E3D3A;">${stop.label}</p>
+            <p style="margin:0;font-size:12px;color:#55635E;line-height:1.4;">${stop.description}</p>
+          </div>`
+        );
+        marker.on('click', () => setActiveStopId(stop.id));
+        marker.addTo(group);
+        stopMarkersRef.current[stop.id] = marker;
+      });
+    }
+
+    group.addTo(map);
+    trailLayerGroupRef.current = group;
+  }, [activeRouteData, activeStopId, lat, lng, settings.trailStopOverrides]);
+
+  // Fit map view smoothly when user switches trail
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const stops = activeRouteData.stops;
+    if (stops.length > 1) {
+      const bounds = L.latLngBounds(
+        stops.map((stop) => {
+          const pt = resolveTrailStopCoords(stop, lat, lng, settings.trailStopOverrides);
+          return [pt.lat, pt.lng] as [number, number];
+        })
+      );
+      map.fitBounds(bounds, { padding: [54, 54], maxZoom: 15, animate: true });
+    } else if (!userGps) {
+      map.setView([lat, lng], 14, { animate: true });
+    }
+    setActiveStopId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTrailId]);
+
+  const handleFocusStop = (stopId: string) => {
+    const map = mapRef.current;
+    const stop = activeRouteData.stops.find((s) => s.id === stopId);
+    if (!map || !stop) return;
+    setActiveStopId(stopId);
+    const pt = resolveTrailStopCoords(stop, lat, lng, settings.trailStopOverrides);
+    map.panTo([pt.lat, pt.lng], { animate: true });
+    if (stop.kind === 'inicio') {
+      menqueMarkerRef.current?.openPopup();
+    } else {
+      window.setTimeout(() => {
+        stopMarkersRef.current[stopId]?.openPopup();
+      }, 60);
+    }
+  };
 
   // Sync fullscreen body scroll lock, Escape key, scrollWheelZoom & Leaflet resize
   useEffect(() => {
@@ -495,6 +624,44 @@ export function LeafletInteractiveMap({
             </a>
           )}
         </div>
+
+        {/* Clickable scenic stops strip for active trail */}
+        {activeRouteData.stops.length > 1 && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {activeRouteData.stops.map((stop) => {
+                const isSelected = activeStopId === stop.id;
+                return (
+                  <button
+                    key={stop.id}
+                    type="button"
+                    onClick={() => handleFocusStop(stop.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      isSelected
+                        ? 'bg-[#0E3D3A] text-white border-[#0E3D3A]'
+                        : 'bg-white text-[#1A2220] border-[#E2DED6] hover:bg-[#F4ECE0]'
+                    }`}
+                  >
+                    <span
+                      className="inline-flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-bold text-white shrink-0"
+                      style={{
+                        backgroundColor: isSelected ? '#C56F34' : activeRouteData.color,
+                      }}
+                    >
+                      {stop.order}
+                    </span>
+                    <span>{stop.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-[#6B726D] leading-snug">
+              {hasCustomTrailStopCoords(activeRouteData, settings.trailStopOverrides)
+                ? 'Paradas escénicas con coordenadas GPS personalizadas. El guía confirma el acceso final según clima y grupo.'
+                : 'Trazado y paradas referenciales desde el punto de encuentro; el guía local confirma el acceso exacto según clima y grupo.'}
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1.5 border-t border-[#E2DED6]/80">
           <div className="min-w-0">

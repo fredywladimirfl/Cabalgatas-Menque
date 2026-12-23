@@ -1,46 +1,84 @@
 import {
   Check,
+  CheckCircle2,
   Copy,
+  CreditCard,
   Download,
+  ExternalLink,
   Gift,
   MessageCircle,
   Minus,
   Plus,
   RefreshCw,
+  Search,
+  ShieldCheck,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { buildWhatsAppHref } from '../lib/firestoreService';
+import { FormEvent, useMemo, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
 import {
+  buildWhatsAppHref,
+  fetchVoucherByCode,
+  registerVoucher,
+} from '../lib/firestoreService';
+import { formatClp, formatDateEs, normalizeVoucherCode } from '../lib/validation';
+import {
+  buildVoucherExperiences,
   downloadVoucherPng,
   generateVoucherCode,
   getVoucherQuantitySummary,
   getVoucherTotalLabel,
-  VOUCHER_EXPERIENCES,
   VOUCHER_OCCASIONS,
   VOUCHER_THEMES,
   VoucherData,
   VoucherOccasion,
   VoucherThemeId,
 } from '../lib/voucherRenderer';
-import { BRAND_LOGO_PATH, SiteSettingsRecord } from '../types/menque';
+import {
+  BRAND_LOGO_PATH,
+  RoutePricingItem,
+  SiteSettingsRecord,
+  VOUCHER_STATUS_LABELS,
+  VoucherRecord,
+} from '../types/menque';
 
 interface GiftVouchersSectionProps {
+  routes: RoutePricingItem[];
   settings: SiteSettingsRecord;
   onNotify?: (message: string) => void;
 }
 
-const DEFAULT_EXPERIENCE =
-  VOUCHER_EXPERIENCES.find((item) => item.id === 'ruta_cascada') ??
-  VOUCHER_EXPERIENCES[0];
-
 const THEME_LIST: VoucherThemeId[] = ['bosque', 'tierra', 'atardecer'];
 
+function getSixMonthsFromToday(): string {
+  const date = new Date();
+  date.setMonth(date.getMonth() + 6);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function GiftVouchersSection({
+  routes,
   settings,
   onNotify,
 }: GiftVouchersSectionProps) {
+  const { user, signInWithGoogle } = useAuth();
+
+  const voucherExperiences = useMemo(
+    () => buildVoucherExperiences(routes),
+    [routes]
+  );
+
+  const defaultExperience = useMemo(
+    () =>
+      voucherExperiences.find((item) => item.id === 'ruta_cascada') ??
+      voucherExperiences[0],
+    [voucherExperiences]
+  );
+
   const [code, setCode] = useState<string>(() => generateVoucherCode());
-  const [experienceId, setExperienceId] = useState<string>(DEFAULT_EXPERIENCE.id);
+  const [experienceId, setExperienceId] = useState<string>(defaultExperience.id);
   const [quantity, setQuantity] = useState<number>(2);
   const [customAmount, setCustomAmount] = useState<number>(40000);
   const [recipientName, setRecipientName] = useState<string>('');
@@ -53,11 +91,22 @@ export function GiftVouchersSection({
   const [copied, setCopied] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
+  // Firestore voucher registration state
+  const [registering, setRegistering] = useState(false);
+  const [registeredVoucher, setRegisteredVoucher] = useState<VoucherRecord | null>(null);
+  const [registerError, setRegisterError] = useState<string | null>(null);
+
+  // Exact-code public voucher lookup state
+  const [lookupInput, setLookupInput] = useState('');
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupResult, setLookupResult] = useState<VoucherRecord | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+
   const selectedExperience = useMemo(
     () =>
-      VOUCHER_EXPERIENCES.find((item) => item.id === experienceId) ??
-      DEFAULT_EXPERIENCE,
-    [experienceId]
+      voucherExperiences.find((item) => item.id === experienceId) ??
+      defaultExperience,
+    [voucherExperiences, experienceId, defaultExperience]
   );
 
   const voucherData: VoucherData = useMemo(
@@ -155,6 +204,72 @@ export function GiftVouchersSection({
       window.setTimeout(() => setCopied(false), 2400);
     } catch {
       onNotify?.('No fue posible copiar el texto automáticamente.');
+    }
+  };
+
+  const handleRegisterVoucher = async () => {
+    setRegisterError(null);
+    if (!user) {
+      const signed = await signInWithGoogle();
+      if (!signed) return;
+      onNotify?.('Sesión iniciada. Vuelve a pulsar "Registrar código".');
+      return;
+    }
+
+    const numericAmount = isFreeAmount
+      ? Math.max(0, Math.round(customAmount))
+      : selectedExperience.unitPrice
+        ? selectedExperience.unitPrice * quantity
+        : 0;
+
+    setRegistering(true);
+    try {
+      const saved = await registerVoucher(user, {
+        code,
+        experienceLabel: selectedExperience.label,
+        category: selectedExperience.category,
+        amountClp: numericAmount,
+        participants: isFreeAmount ? 1 : quantity,
+        recipientName,
+        senderName,
+        occasion,
+        message,
+        theme,
+        expiresAt: getSixMonthsFromToday(),
+      });
+      setRegisteredVoucher(saved);
+      onNotify?.(`Voucher ${saved.code} registrado como pendiente de activación.`);
+    } catch (err) {
+      setRegisterError(
+        err instanceof Error
+          ? err.message
+          : 'No pudimos registrar el voucher en este momento.'
+      );
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  const handleLookupVoucher = async (e: FormEvent) => {
+    e.preventDefault();
+    setLookupError(null);
+    setLookupResult(null);
+    const normalized = normalizeVoucherCode(lookupInput);
+    if (!normalized) {
+      setLookupError('Ingresa el código de tu tarjeta (ej: MQ-7A9K2P).');
+      return;
+    }
+    setLookupInput(normalized);
+    setLookingUp(true);
+    try {
+      const res = await fetchVoucherByCode(normalized);
+      if (res.found) {
+        setLookupResult(res.voucher);
+      } else {
+        setLookupError(res.reason);
+      }
+    } finally {
+      setLookingUp(false);
     }
   };
 
@@ -379,20 +494,76 @@ export function GiftVouchersSection({
 
               <button
                 type="button"
+                onClick={() => void handleRegisterVoucher()}
+                disabled={registering || registeredVoucher?.code === code}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-semibold text-[#0E3D3A] bg-white border border-[#0E3D3A]/30 hover:bg-[#0E3D3A]/5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-65"
+              >
+                {registeredVoucher?.code === code ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-[#176B45]" />
+                    <span>Registrado</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4 text-[#C56F34]" />
+                    <span>{registering ? 'Registrando…' : 'Registrar código'}</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => void handleCopy()}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-sm font-semibold text-[#0E3D3A] bg-[#FAF9F6] border border-[#C9C2B6] hover:bg-white transition-colors cursor-pointer whitespace-nowrap"
               >
                 {copied ? <Check className="w-4 h-4 text-[#176B45]" /> : <Copy className="w-4 h-4" />}
-                <span>{copied ? 'Copiado' : 'Copiar resumen'}</span>
+                <span>{copied ? 'Copiado' : 'Copiar'}</span>
               </button>
             </div>
 
-            {downloadError && (
-              <p className="text-xs font-medium text-[#9A4E1A]">{downloadError}</p>
+            {registeredVoucher?.code === code && (
+              <div className="rounded-xl bg-[#EEF6F1] border border-[#B8D8C6] px-4 py-3 text-xs text-[#176B45] flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <p>
+                  El código <strong>{registeredVoucher.code}</strong> quedó guardado en el sistema con estado{' '}
+                  <strong>{VOUCHER_STATUS_LABELS[registeredVoucher.status]}</strong>. Envíalo por WhatsApp para completar el pago y activarlo.
+                </p>
+              </div>
+            )}
+
+            {(downloadError || registerError) && (
+              <p className="text-xs font-medium text-[#9A4E1A]">
+                {downloadError || registerError}
+              </p>
+            )}
+
+            {(settings.paymentUrl || settings.paymentInstructions) && (
+              <div className="rounded-xl bg-[#FAF9F6] border border-[#DED3C0] px-4 py-3.5 space-y-2">
+                <p className="text-xs font-semibold text-[#0E3D3A] inline-flex items-center gap-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-[#C56F34]" />
+                  <span>Pago o transferencia para activar tu voucher</span>
+                </p>
+                {settings.paymentInstructions && (
+                  <p className="text-xs text-[#55635E] whitespace-pre-line leading-relaxed">
+                    {settings.paymentInstructions}
+                  </p>
+                )}
+                {settings.paymentUrl && (
+                  <a
+                    href={settings.paymentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-[#C56F34] hover:bg-[#AD5E28] transition-colors whitespace-nowrap"
+                  >
+                    <span>Ir al enlace de pago</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+              </div>
             )}
 
             <p className="text-xs text-[#55635E] leading-relaxed">
-              El pago y la activación del código se coordinan directamente por WhatsApp con el equipo de Cabalgatas Menque. La descarga de la tarjeta digital es gratuita.
+              La descarga de la tarjeta digital es gratuita. Si registras el código, quedará disponible para validar su estado en línea cuando el equipo confirme el pago por WhatsApp.
             </p>
           </div>
 
@@ -413,7 +584,11 @@ export function GiftVouchersSection({
 
               <button
                 type="button"
-                onClick={() => setCode(generateVoucherCode())}
+                onClick={() => {
+                  setCode(generateVoucherCode());
+                  setRegisteredVoucher(null);
+                  setRegisterError(null);
+                }}
                 title="Generar nuevo código"
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#0E3D3A] bg-white border border-[#E2DED6] hover:bg-[#EFE6D8] transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -437,21 +612,21 @@ export function GiftVouchersSection({
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#D8D1C5] rounded-xl text-[#1A2220] focus:outline-none focus:ring-2 focus:ring-[#0E3D3A]"
               >
                 <optgroup label="Paseos al aire libre">
-                  {VOUCHER_EXPERIENCES.filter((e) => e.category === 'paseo_aire_libre').map((item) => (
+                  {voucherExperiences.filter((e) => e.category === 'paseo_aire_libre').map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.label} — {item.unitPrice ? `$${item.unitPrice.toLocaleString('es-CL')} p/p` : 'A coordinar'}
                     </option>
                   ))}
                 </optgroup>
                 <optgroup label="Cabalgatas y trekking">
-                  {VOUCHER_EXPERIENCES.filter((e) => e.category === 'cabalgata_trekking').map((item) => (
+                  {voucherExperiences.filter((e) => e.category === 'cabalgata_trekking').map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.label} — {item.unitPrice ? `$${item.unitPrice.toLocaleString('es-CL')} p/p` : 'A coordinar'}
                     </option>
                   ))}
                 </optgroup>
                 <optgroup label="Bienestar y regalo flexible">
-                  {VOUCHER_EXPERIENCES.filter(
+                  {voucherExperiences.filter(
                     (e) => e.category === 'equinoterapia' || e.category === 'otras_actividades'
                   ).map((item) => (
                     <option key={item.id} value={item.id}>
@@ -652,6 +827,99 @@ export function GiftVouchersSection({
               />
             </div>
           </div>
+        </div>
+
+        {/* Public exact-code voucher status checker */}
+        <div className="mt-10 rounded-2xl bg-[#FAF9F6] border border-[#DED3C0] p-5 sm:p-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h3 className="font-display text-lg font-semibold text-[#0E3D3A]">
+                ¿Tienes un voucher? Verifica su estado
+              </h3>
+              <p className="text-xs text-[#55635E] mt-0.5">
+                Ingresa tu código exacto (ej. MQ-7A9K2P) para comprobar si está activo y listo para reservar.
+              </p>
+            </div>
+            <form onSubmit={handleLookupVoucher} className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
+              <input
+                type="text"
+                value={lookupInput}
+                onChange={(e) => {
+                  setLookupInput(e.target.value.toUpperCase());
+                  if (lookupError) setLookupError(null);
+                }}
+                maxLength={24}
+                placeholder="MQ-XXXXXX"
+                aria-label="Código del voucher"
+                className="px-3.5 py-2 text-sm bg-white border border-[#D8D1C5] rounded-xl uppercase tracking-wider font-medium text-[#0E3D3A] focus:outline-none focus:ring-2 focus:ring-[#0E3D3A] w-full sm:w-48"
+              />
+              <button
+                type="submit"
+                disabled={lookingUp}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-[#0E3D3A] rounded-xl hover:bg-[#092B29] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <Search className="w-4 h-4" />
+                <span>{lookingUp ? 'Buscando…' : 'Verificar'}</span>
+              </button>
+            </form>
+          </div>
+
+          {lookupError && (
+            <p className="mt-3 text-xs font-medium text-[#9A4E1A]" role="alert">
+              {lookupError}
+            </p>
+          )}
+
+          {lookupResult && (
+            <div className="mt-4 rounded-xl bg-white border border-[#E2DED6] p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-display text-base font-semibold text-[#0E3D3A] tracking-wide">
+                    {lookupResult.code}
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                      lookupResult.status === 'pagado'
+                        ? 'bg-[#EEF6F1] text-[#176B45]'
+                        : lookupResult.status === 'pendiente'
+                          ? 'bg-[#FDF4EC] text-[#9A4E1A]'
+                          : 'bg-[#ECE9E2] text-[#55635E]'
+                    }`}
+                  >
+                    {VOUCHER_STATUS_LABELS[lookupResult.status]}
+                  </span>
+                </div>
+                <p className="text-xs text-[#1A2220] font-medium">
+                  {lookupResult.experienceLabel}
+                  {lookupResult.recipientName ? ` · Para ${lookupResult.recipientName}` : ''}
+                </p>
+                <p className="text-[11px] text-[#55635E] tabular-nums">
+                  {lookupResult.amountClp > 0
+                    ? `Valor: ${formatClp(lookupResult.amountClp)} CLP`
+                    : 'Valor a coordinar'}
+                  {lookupResult.expiresAt
+                    ? ` · Vigencia hasta ${formatDateEs(lookupResult.expiresAt)}`
+                    : ''}
+                </p>
+              </div>
+              {settings.whatsappNumber && (
+                <a
+                  href={
+                    buildWhatsAppHref(
+                      settings.whatsappNumber,
+                      `Hola, quiero coordinar o consultar el voucher ${lookupResult.code} (${VOUCHER_STATUS_LABELS[lookupResult.status]}).`
+                    ) ?? undefined
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#176B45] text-white hover:bg-[#115235] transition-colors whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Coordinar canje</span>
+                </a>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </section>

@@ -115,8 +115,12 @@
           "type": "string",
           "enum": ["cabalgata_trekking", "paseo_aire_libre", "equinoterapia", "otras_actividades"]
         },
+        "routeId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "routeName": { "type": "string", "minLength": 0, "maxLength": 80 },
         "preferredDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "preferredTimeSlot": { "type": "string", "minLength": 0, "maxLength": 30 },
         "groupSize": { "type": "integer" },
+        "estimatedTotalClp": { "type": "integer" },
         "message": { "type": "string", "minLength": 5, "maxLength": 600 },
         "status": { "type": "string", "enum": ["nueva", "contactada", "confirmada", "cerrada"] },
         "adminNotes": { "type": "string", "minLength": 0, "maxLength": 400 },
@@ -128,6 +132,57 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["requesterId", "fullName", "contactEmail", "phone", "activityCategory", "preferredDate", "groupSize", "message", "status", "createdAt", "updatedAt"]
+    },
+    "Route": {
+      "title": "Route",
+      "description": "Ruta y tarifa editable publicada en el catálogo de Cabalgatas Menque.",
+      "type": "object",
+      "properties": {
+        "routeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "duration": { "type": "string", "minLength": 2, "maxLength": 50 },
+        "priceValue": { "type": "integer" },
+        "priceLabel": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "note": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "category": {
+          "type": "string",
+          "enum": ["cabalgata_trekking", "paseo_aire_libre", "equinoterapia", "otras_actividades"]
+        },
+        "featured": { "type": "boolean" },
+        "instagramChoice": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["routeName", "duration", "priceValue", "priceLabel", "note", "category", "featured", "instagramChoice", "sortOrder", "active", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Voucher": {
+      "title": "Voucher",
+      "description": "Tarjeta de regalo o voucher digital sin datos personales sensibles, consultable por código exacto.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]{3,24}$" },
+        "experienceLabel": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": {
+          "type": "string",
+          "enum": ["cabalgata_trekking", "paseo_aire_libre", "equinoterapia", "otras_actividades"]
+        },
+        "amountClp": { "type": "integer" },
+        "participants": { "type": "integer" },
+        "recipientName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "senderName": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "occasion": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "message": { "type": "string", "minLength": 0, "maxLength": 220 },
+        "theme": { "type": "string", "enum": ["bosque", "tierra", "atardecer"] },
+        "expiresAt": { "type": "string", "minLength": 0, "maxLength": 10, "pattern": "^$|^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["pendiente", "pagado", "canjeado", "vencido"] },
+        "adminNotes": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "experienceLabel", "category", "amountClp", "participants", "recipientName", "senderName", "occasion", "message", "theme", "expiresAt", "status", "createdBy", "createdAt", "updatedAt"]
     },
     "Coupon": {
       "title": "Coupon",
@@ -176,7 +231,7 @@
     },
     "SiteSettings": {
       "title": "SiteSettings",
-      "description": "Configuración pública de contacto, WhatsApp, horarios y ubicación de Cabalgatas Menque.",
+      "description": "Configuración pública de contacto, WhatsApp, horarios, fechas bloqueadas y ubicación de Cabalgatas Menque.",
       "type": "object",
       "properties": {
         "contactName": { "type": "string", "minLength": 0, "maxLength": 80 },
@@ -191,15 +246,39 @@
         "priceNote": { "type": "string", "minLength": 0, "maxLength": 280 },
         "latitude": { "type": "number" },
         "longitude": { "type": "number" },
+        "blockedDates": { "type": "array", "description": "Lista acotada de hasta 60 fechas bloqueadas YYYY-MM-DD." },
+        "maxGuestsPerSlot": { "type": "integer", "description": "Capacidad máxima referencial de personas por franja horaria (1 a 50)." },
+        "paymentUrl": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "paymentInstructions": { "type": "string", "minLength": 0, "maxLength": 360 },
+        "trailStopOverrides": { "type": "array", "description": "Hasta 20 coordenadas GPS reales para reemplazar paradas escénicas referenciales." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["whatsappNumber", "whatsappMessage", "locationLabel", "mapQuery", "meetingNotes", "scheduleText", "priceNote", "updatedAt"]
+    },
+    "SlotAvailability": {
+      "title": "SlotAvailability",
+      "description": "Conteo agregado sin datos personales de cupos confirmados por fecha y franja horaria.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "slots": { "type": "object", "description": "Mapa de franja horaria a cantidad confirmada de personas." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "slots", "updatedAt"]
     }
   },
   "firestore": {
     "/activities/{activityId}": {
       "schema": { "$ref": "#/entities/Activity" },
       "description": "Catálogo público de experiencias guiadas."
+    },
+    "/routes/{routeId}": {
+      "schema": { "$ref": "#/entities/Route" },
+      "description": "Rutas y tarifas editables por administrador."
+    },
+    "/vouchers/{voucherCode}": {
+      "schema": { "$ref": "#/entities/Voucher" },
+      "description": "Vouchers y tarjetas de regalo digitales consultables por código exacto."
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
@@ -232,6 +311,10 @@
     "/siteSettings/{settingsId}": {
       "schema": { "$ref": "#/entities/SiteSettings" },
       "description": "Configuración pública de negocio editable solo por administrador."
+    },
+    "/slotAvailability/{dateStr}": {
+      "schema": { "$ref": "#/entities/SlotAvailability" },
+      "description": "Disponibilidad agregada por fecha sin PII, editable solo por administrador."
     },
     "/coupons/{couponCode}": {
       "schema": { "$ref": "#/entities/Coupon" },

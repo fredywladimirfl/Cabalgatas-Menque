@@ -58,11 +58,29 @@ export const LIMITS = {
   fixedMin: 500,
   fixedMax: 200000,
   couponMaxUsesCap: 10000,
+  voucherCodeMin: 6,
+  voucherCodeMax: 24,
+  voucherMessageMax: 220,
+  voucherNameMax: 60,
+  voucherOccasionMax: 40,
+  voucherExpLabelMax: 100,
+  voucherAdminNotesMax: 240,
+  routeNoteMax: 240,
+  routePriceLabelMax: 40,
+  routePriceMax: 1000000,
+  blockedDatesMax: 60,
+  timeSlotMax: 30,
+  maxGuestsPerSlotMin: 1,
+  maxGuestsPerSlotMax: 50,
+  paymentUrlMax: 300,
+  paymentInstructionsMax: 360,
+  trailStopOverridesMax: 20,
 };
 
 export const REGEX = {
   id: /^[a-zA-Z0-9_-]+$/,
   couponCode: /^[A-Z0-9_-]{3,24}$/,
+  voucherCode: /^[A-Z0-9_-]{6,24}$/,
   month: /^\d{4}-(0[1-9]|1[0-2])$/,
   date: /^\d{4}-\d{2}-\d{2}$/,
   email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
@@ -73,12 +91,40 @@ export const REGEX = {
   dataUrl: /^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/=]+$/,
 };
 
+export const TIME_SLOTS = [
+  '09:30 hrs',
+  '11:30 hrs',
+  '14:30 hrs',
+  '16:30 hrs',
+  'A convenir',
+] as const;
+
 export function normalizeCouponCode(raw: string): string {
   return raw
     .trim()
     .toUpperCase()
     .replace(/\s+/g, '')
     .slice(0, LIMITS.couponCodeMax);
+}
+
+export function normalizeVoucherCode(raw: string): string {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .slice(0, LIMITS.voucherCodeMax);
+}
+
+export function calculateDiscountAmount(
+  subtotal: number,
+  discountType: 'percent' | 'fixed',
+  discountValue: number
+): number {
+  if (subtotal <= 0 || discountValue <= 0) return 0;
+  if (discountType === 'percent') {
+    return Math.min(subtotal, Math.round((subtotal * discountValue) / 100));
+  }
+  return Math.min(subtotal, Math.round(discountValue));
 }
 
 export function formatClp(amount: number): string {

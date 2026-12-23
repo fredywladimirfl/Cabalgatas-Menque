@@ -17,14 +17,16 @@ import { PhotoUploadModal } from './components/PhotoUploadModal';
 import { ReviewModal } from './components/ReviewModal';
 import { ReviewsSection } from './components/ReviewsSection';
 import { RoutesSection } from './components/RoutesSection';
+import { TeamAndHorsesSection } from './components/TeamAndHorsesSection';
 import { VisitJourneySection } from './components/VisitJourneySection';
 import { WhatsAppFab } from './components/WhatsAppFab';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { DEFAULT_ACTIVITIES } from './data/defaultCatalog';
+import { DEFAULT_ACTIVITIES, DEFAULT_ROUTES } from './data/defaultCatalog';
 import {
   fetchActivities,
   fetchPhotos,
   fetchReviews,
+  fetchRoutes,
   fetchSiteSettings,
   fetchUserLikedPhotoIds,
   removePhoto,
@@ -37,6 +39,7 @@ import {
   DEFAULT_SITE_SETTINGS,
   PhotoRecord,
   ReviewRecord,
+  RoutePricingItem,
   SiteSettingsRecord,
 } from './types/menque';
 
@@ -44,6 +47,9 @@ function MenqueAppContent() {
   const { user, authReady, isAdmin, signInWithGoogle } = useAuth();
 
   const [activities, setActivities] = useState<ActivityRecord[]>(DEFAULT_ACTIVITIES);
+  const [routes, setRoutes] = useState<RoutePricingItem[]>(
+    DEFAULT_ROUTES.map((r) => ({ ...r, active: true, isDefaultFallback: true }))
+  );
   const [siteSettings, setSiteSettings] = useState<SiteSettingsRecord>(DEFAULT_SITE_SETTINGS);
   const [reviews, setReviews] = useState<ReviewRecord[]>([]);
   const [allReviewsCount, setAllReviewsCount] = useState(0);
@@ -61,6 +67,7 @@ function MenqueAppContent() {
   const [galleryCategory, setGalleryCategory] = useState<ActivityCategory | 'todas'>('todas');
   const [reviewCategory, setReviewCategory] = useState<ActivityCategory | 'todas'>('todas');
   const [bookingCategory, setBookingCategory] = useState<ActivityCategory>('cabalgata_trekking');
+  const [bookingRouteId, setBookingRouteId] = useState<string>('');
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
@@ -112,6 +119,20 @@ function MenqueAppContent() {
       setActivities(DEFAULT_ACTIVITIES);
     }
   }, []);
+
+  const loadRoutes = useCallback(async () => {
+    const fallbackRoutes = DEFAULT_ROUTES.map((r) => ({
+      ...r,
+      active: true,
+      isDefaultFallback: true,
+    }));
+    try {
+      const list = await fetchRoutes(isAdmin);
+      setRoutes(list.length > 0 ? list : fallbackRoutes);
+    } catch {
+      setRoutes(fallbackRoutes);
+    }
+  }, [isAdmin]);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -171,8 +192,15 @@ function MenqueAppContent() {
   }, [user]);
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadActivities(), loadSettings(), loadReviews(), loadPhotos(), loadLikes()]);
-  }, [loadActivities, loadSettings, loadReviews, loadPhotos, loadLikes]);
+    await Promise.all([
+      loadActivities(),
+      loadRoutes(),
+      loadSettings(),
+      loadReviews(),
+      loadPhotos(),
+      loadLikes(),
+    ]);
+  }, [loadActivities, loadRoutes, loadSettings, loadReviews, loadPhotos, loadLikes]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -200,6 +228,15 @@ function MenqueAppContent() {
 
   const handleBookCategory = (category: ActivityCategory) => {
     setBookingCategory(category);
+    if (category === 'equinoterapia') setBookingRouteId('equinoterapia_sesion');
+    else if (category === 'otras_actividades') setBookingRouteId('otra_experiencia');
+    else setBookingRouteId('');
+    scrollToSection('contacto');
+  };
+
+  const handleReserveRoute = (route: RoutePricingItem) => {
+    setBookingCategory(route.category);
+    setBookingRouteId(route.id);
     scrollToSection('contacto');
   };
 
@@ -299,18 +336,23 @@ function MenqueAppContent() {
           onFilterGalleryByCategory={handleFilterGalleryByCategory}
         />
 
+        <TeamAndHorsesSection />
+
         <RoutesSection
+          routes={routes.filter((r) => r.active !== false)}
           settings={siteSettings}
-          onReserveCategory={handleBookCategory}
+          onReserveRoute={handleReserveRoute}
         />
 
         <GiftVouchersSection
+          routes={routes.filter((r) => r.active !== false)}
           settings={siteSettings}
           onNotify={notify}
         />
 
         <LocationAndScheduleSection
           activities={activities}
+          routes={routes.filter((r) => r.active !== false)}
           settings={siteSettings}
         />
 
@@ -355,6 +397,9 @@ function MenqueAppContent() {
         <ContactSection
           selectedCategory={bookingCategory}
           onCategoryChange={setBookingCategory}
+          selectedRouteId={bookingRouteId}
+          onRouteChange={setBookingRouteId}
+          routes={routes.filter((r) => r.active !== false)}
           settings={siteSettings}
         />
       </main>
@@ -388,6 +433,7 @@ function MenqueAppContent() {
         open={adminModalOpen}
         onClose={() => setAdminModalOpen(false)}
         activities={activities}
+        routes={routes}
         reviews={reviews}
         photos={photos}
         settings={siteSettings}

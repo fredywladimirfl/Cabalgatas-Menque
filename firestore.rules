@@ -18,6 +18,10 @@ service cloud.firestore {
       return code is string && code.size() >= 3 && code.size() <= 24 && code.matches('^[A-Z0-9_\\-]{3,24}$');
     }
 
+    function isValidVoucherCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 24 && code.matches('^[A-Z0-9_\\-]{6,24}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -182,6 +186,62 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidRoute(data) {
+      return data.keys().hasAll([
+          'routeName', 'duration', 'priceValue', 'priceLabel', 'note',
+          'category', 'featured', 'instagramChoice', 'sortOrder', 'active',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'routeName', 'duration', 'priceValue', 'priceLabel', 'note',
+          'category', 'featured', 'instagramChoice', 'sortOrder', 'active',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.routeName is string && data.routeName.size() >= 2 && data.routeName.size() <= 80
+        && data.duration is string && data.duration.size() >= 2 && data.duration.size() <= 50
+        && data.priceValue is int && data.priceValue >= 0 && data.priceValue <= 1000000
+        && data.priceLabel is string && data.priceLabel.size() >= 2 && data.priceLabel.size() <= 40
+        && data.note is string && data.note.size() <= 240
+        && isValidCategory(data.category)
+        && data.featured is bool
+        && data.instagramChoice is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100
+        && data.active is bool
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoucher(data, voucherCode) {
+      return data.keys().hasAll([
+          'code', 'experienceLabel', 'category', 'amountClp', 'participants',
+          'recipientName', 'senderName', 'occasion', 'message', 'theme',
+          'expiresAt', 'status', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'experienceLabel', 'category', 'amountClp', 'participants',
+          'recipientName', 'senderName', 'occasion', 'message', 'theme',
+          'expiresAt', 'status', 'adminNotes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidVoucherCode(data.code)
+        && data.code == voucherCode
+        && data.experienceLabel is string && data.experienceLabel.size() >= 2 && data.experienceLabel.size() <= 100
+        && isValidCategory(data.category)
+        && data.amountClp is int && data.amountClp >= 0 && data.amountClp <= 2000000
+        && data.participants is int && data.participants >= 1 && data.participants <= 30
+        && data.recipientName is string && data.recipientName.size() <= 60
+        && data.senderName is string && data.senderName.size() <= 60
+        && data.occasion is string && data.occasion.size() <= 40
+        && data.message is string && data.message.size() <= 220
+        && data.theme in ['bosque', 'tierra', 'atardecer']
+        && data.expiresAt is string && data.expiresAt.size() <= 10 && (data.expiresAt == '' || isValidDateStr(data.expiresAt))
+        && data.status in ['pendiente', 'pagado', 'canjeado', 'vencido']
+        && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 240))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidReview(data) {
       return data.keys().hasAll([
           'authorId', 'authorName', 'authorInitials', 'activityCategory',
@@ -290,7 +350,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'requesterId', 'fullName', 'contactEmail', 'phone',
-          'activityCategory', 'preferredDate', 'groupSize', 'message',
+          'activityCategory', 'routeId', 'routeName', 'preferredDate',
+          'preferredTimeSlot', 'groupSize', 'estimatedTotalClp', 'message',
           'status', 'adminNotes', 'couponCode', 'discountType',
           'discountValue', 'discountLabel', 'createdAt', 'updatedAt'
         ])
@@ -299,8 +360,12 @@ service cloud.firestore {
         && isValidEmail(data.contactEmail)
         && isValidPhone(data.phone)
         && isValidCategory(data.activityCategory)
+        && (!('routeId' in data) || (data.routeId is string && data.routeId.size() <= 128))
+        && (!('routeName' in data) || (data.routeName is string && data.routeName.size() <= 80))
         && isValidDateStr(data.preferredDate)
+        && (!('preferredTimeSlot' in data) || (data.preferredTimeSlot is string && data.preferredTimeSlot.size() <= 30))
         && data.groupSize is int && data.groupSize >= 1 && data.groupSize <= 30
+        && (!('estimatedTotalClp' in data) || (data.estimatedTotalClp is int && data.estimatedTotalClp >= 0 && data.estimatedTotalClp <= 5000000))
         && data.message is string && data.message.size() >= 5 && data.message.size() <= 600
         && data.status in ['nueva', 'contactada', 'confirmada', 'cerrada']
         && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 400))
@@ -327,6 +392,25 @@ service cloud.firestore {
       );
     }
 
+    function isValidTrailStopOverride(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'lat', 'lng'])
+        && item.keys().hasOnly(['id', 'lat', 'lng'])
+        && isValidId(item.id)
+        && item.lat is number && item.lat >= -90 && item.lat <= 90
+        && item.lng is number && item.lng >= -180 && item.lng <= 180;
+    }
+
+    function isValidSlotAvailability(data, dateStr) {
+      return data.keys().hasAll(['date', 'slots', 'updatedAt'])
+        && data.keys().hasOnly(['date', 'slots', 'updatedAt'])
+        && isValidDateStr(data.date)
+        && data.date == dateStr
+        && data.slots is map
+        && data.slots.size() <= 10
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSiteSettings(data) {
       return data.keys().hasAll([
           'whatsappNumber', 'whatsappMessage', 'locationLabel', 'mapQuery',
@@ -336,7 +420,8 @@ service cloud.firestore {
           'contactName', 'contactEmail', 'instagramHandle',
           'whatsappNumber', 'whatsappMessage', 'locationLabel', 'mapQuery',
           'meetingNotes', 'scheduleText', 'priceNote', 'latitude', 'longitude',
-          'updatedAt'
+          'blockedDates', 'maxGuestsPerSlot', 'paymentUrl', 'paymentInstructions',
+          'trailStopOverrides', 'updatedAt'
         ])
         && (!('contactName' in data) || (data.contactName is string && data.contactName.size() <= 80))
         && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 120 && (data.contactEmail == '' || isValidEmail(data.contactEmail))))
@@ -352,6 +437,26 @@ service cloud.firestore {
         && data.priceNote is string && data.priceNote.size() <= 280
         && (!('latitude' in data) || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
         && (!('longitude' in data) || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180))
+        && (!('blockedDates' in data) || (
+          data.blockedDates is list &&
+          data.blockedDates.size() <= 60 &&
+          (data.blockedDates.size() == 0 || isValidDateStr(data.blockedDates[0]))
+        ))
+        && (!('maxGuestsPerSlot' in data) || (
+          data.maxGuestsPerSlot is int && data.maxGuestsPerSlot >= 1 && data.maxGuestsPerSlot <= 50
+        ))
+        && (!('paymentUrl' in data) || (
+          data.paymentUrl is string && data.paymentUrl.size() <= 300 &&
+          (data.paymentUrl == '' || data.paymentUrl.matches('^https://.+'))
+        ))
+        && (!('paymentInstructions' in data) || (
+          data.paymentInstructions is string && data.paymentInstructions.size() <= 360
+        ))
+        && (!('trailStopOverrides' in data) || (
+          data.trailStopOverrides is list &&
+          data.trailStopOverrides.size() <= 20 &&
+          (data.trailStopOverrides.size() == 0 || isValidTrailStopOverride(data.trailStopOverrides[0]))
+        ))
         && data.updatedAt is timestamp;
     }
 
@@ -453,6 +558,64 @@ service cloud.firestore {
         ]);
 
       allow delete: if isAdmin() && isValidId(activityId);
+    }
+
+    // ====================
+    // Editable Routes & Pricing Catalog
+    // ====================
+    match /routes/{routeId} {
+      allow get: if isValidId(routeId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(routeId)
+        && isValidRoute(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(routeId)
+        && isValidRoute(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'routeName', 'duration', 'priceValue', 'priceLabel', 'note',
+          'category', 'featured', 'instagramChoice', 'sortOrder', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(routeId);
+    }
+
+    // ====================
+    // Gift Vouchers (Exact-code get only; anti-enumeration list admin-only)
+    // ====================
+    match /vouchers/{voucherCode} {
+      allow get: if isValidVoucherCode(voucherCode);
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidVoucherCode(voucherCode)
+        && isValidVoucher(incoming(), voucherCode)
+        && incoming().createdBy == request.auth.uid
+        && incoming().status == 'pendiente'
+        && !('adminNotes' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidVoucherCode(voucherCode)
+        && isValidVoucher(incoming(), voucherCode)
+        && incoming().code == existing().code
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNotes', 'expiresAt', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidVoucherCode(voucherCode);
     }
 
     // ====================
@@ -693,10 +856,33 @@ service cloud.firestore {
           'contactName', 'contactEmail', 'instagramHandle',
           'whatsappNumber', 'whatsappMessage', 'locationLabel', 'mapQuery',
           'meetingNotes', 'scheduleText', 'priceNote', 'latitude', 'longitude',
-          'updatedAt'
+          'blockedDates', 'maxGuestsPerSlot', 'paymentUrl', 'paymentInstructions',
+          'trailStopOverrides', 'updatedAt'
         ]);
 
       allow delete: if false;
+    }
+
+    // ====================
+    // Aggregated Slot Availability (Non-PII exact-date read; admin-only writes)
+    // ====================
+    match /slotAvailability/{dateStr} {
+      allow get: if isValidDateStr(dateStr);
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidDateStr(dateStr)
+        && isValidSlotAvailability(incoming(), dateStr)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidDateStr(dateStr)
+        && isValidSlotAvailability(incoming(), dateStr)
+        && incoming().date == existing().date
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['slots', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidDateStr(dateStr);
     }
   }
 }

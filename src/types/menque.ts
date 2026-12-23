@@ -89,8 +89,12 @@ export interface InquiryRecord {
   contactEmail: string;
   phone: string;
   activityCategory: ActivityCategory;
+  routeId?: string;
+  routeName?: string;
   preferredDate: string;
+  preferredTimeSlot?: string;
   groupSize: number;
+  estimatedTotalClp?: number;
   message: string;
   status: InquiryStatus;
   adminNotes?: string;
@@ -137,6 +141,36 @@ export interface AdminEmailRecord {
   createdAtMs: number;
 }
 
+export type VoucherStatus = 'pendiente' | 'pagado' | 'canjeado' | 'vencido';
+
+export type VoucherThemeId = 'bosque' | 'tierra' | 'atardecer';
+
+export interface VoucherRecord {
+  code: string;
+  experienceLabel: string;
+  category: ActivityCategory;
+  amountClp: number;
+  participants: number;
+  recipientName: string;
+  senderName: string;
+  occasion: string;
+  message: string;
+  theme: VoucherThemeId;
+  expiresAt: string;
+  status: VoucherStatus;
+  adminNotes?: string;
+  createdBy: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export const VOUCHER_STATUS_LABELS: Record<VoucherStatus, string> = {
+  pendiente: 'Pendiente de pago',
+  pagado: 'Pagado / Activo',
+  canjeado: 'Canjeado',
+  vencido: 'Vencido',
+};
+
 export interface RoutePricingItem {
   id: string;
   duration: string;
@@ -147,6 +181,22 @@ export interface RoutePricingItem {
   category: ActivityCategory;
   featured?: boolean;
   instagramChoice?: boolean;
+  sortOrder?: number;
+  active?: boolean;
+  ownerId?: string;
+  isDefaultFallback?: boolean;
+}
+
+export interface TrailStopOverride {
+  id: string;
+  lat: number;
+  lng: number;
+}
+
+export interface SlotAvailabilityRecord {
+  date: string;
+  slots: Record<string, number>;
+  updatedAtMs: number;
 }
 
 export interface SiteSettingsRecord {
@@ -162,6 +212,11 @@ export interface SiteSettingsRecord {
   priceNote: string;
   latitude?: number;
   longitude?: number;
+  blockedDates?: string[];
+  maxGuestsPerSlot?: number;
+  paymentUrl?: string;
+  paymentInstructions?: string;
+  trailStopOverrides?: TrailStopOverride[];
 }
 
 export const ADMIN_EMAIL = 'fredywladimirfl@gmail.com';
@@ -183,6 +238,11 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsRecord = {
   priceNote: 'Valores por persona. Para la ruta de 2 horas ($25.000) puedes elegir el recorrido en @cabalgatasmenque.',
   latitude: -36.556722,
   longitude: -72.864361,
+  blockedDates: [],
+  maxGuestsPerSlot: 10,
+  paymentUrl: '',
+  paymentInstructions: '',
+  trailStopOverrides: [],
 };
 
 export const BRAND_LOGO_PATH = '/assets/aistudio/IMG-20261220-WA0077_5e255082.jpg';

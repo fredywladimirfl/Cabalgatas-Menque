@@ -1,5 +1,10 @@
 import { DEFAULT_ROUTES } from '../data/defaultCatalog';
-import { ActivityCategory, BRAND_LOGO_PATH, SiteSettingsRecord } from '../types/menque';
+import {
+  ActivityCategory,
+  BRAND_LOGO_PATH,
+  RoutePricingItem,
+  SiteSettingsRecord,
+} from '../types/menque';
 
 export type VoucherThemeId = 'bosque' | 'tierra' | 'atardecer';
 
@@ -122,35 +127,42 @@ export const VOUCHER_OCCASIONS: VoucherOccasion[] = [
   'Regalo sorpresa',
 ];
 
-export const VOUCHER_EXPERIENCES: VoucherExperienceOption[] = [
-  ...DEFAULT_ROUTES.map((route) => ({
-    id: route.id,
-    label: `${route.routeName} · ${route.duration}`,
-    shortLabel: route.routeName,
-    duration: route.duration,
-    unitPrice: route.priceValue,
-    unitLabel: 'persona' as const,
-    category: route.category,
-  })),
-  {
-    id: 'equinoterapia',
-    label: 'Sesión de Equinoterapia · 45 a 60 min',
-    shortLabel: 'Equinoterapia',
-    duration: '45 a 60 minutos',
-    unitPrice: null,
-    unitLabel: 'sesión',
-    category: 'equinoterapia',
-  },
-  {
-    id: 'monto_libre',
-    label: 'Tarjeta de regalo por monto libre',
-    shortLabel: 'Monto libre',
-    duration: 'A elección en rutas',
-    unitPrice: null,
-    unitLabel: 'libre',
-    category: 'otras_actividades',
-  },
-];
+export function buildVoucherExperiences(
+  routes: RoutePricingItem[]
+): VoucherExperienceOption[] {
+  const sourceRoutes = routes.length > 0 ? routes : DEFAULT_ROUTES;
+  return [
+    ...sourceRoutes.map((route) => ({
+      id: route.id,
+      label: `${route.routeName} · ${route.duration}`,
+      shortLabel: route.routeName,
+      duration: route.duration,
+      unitPrice: route.priceValue > 0 ? route.priceValue : null,
+      unitLabel: 'persona' as const,
+      category: route.category,
+    })),
+    {
+      id: 'equinoterapia',
+      label: 'Sesión de Equinoterapia · 45 a 60 min',
+      shortLabel: 'Equinoterapia',
+      duration: '45 a 60 minutos',
+      unitPrice: null,
+      unitLabel: 'sesión',
+      category: 'equinoterapia',
+    },
+    {
+      id: 'monto_libre',
+      label: 'Tarjeta de regalo por monto libre',
+      shortLabel: 'Monto libre',
+      duration: 'A elección en rutas',
+      unitPrice: null,
+      unitLabel: 'libre',
+      category: 'otras_actividades',
+    },
+  ];
+}
+
+export const VOUCHER_EXPERIENCES: VoucherExperienceOption[] = buildVoucherExperiences(DEFAULT_ROUTES);
 
 export function formatClp(amount: number): string {
   const safe = Math.max(0, Math.round(amount));

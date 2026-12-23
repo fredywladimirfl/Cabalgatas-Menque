@@ -1,9 +1,11 @@
-import { Clock, ExternalLink, MapPin, MessageCircle } from 'lucide-react';
+import { Clock, CloudSun, ExternalLink, Footprints, MapPin, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 import { DEFAULT_ROUTES } from '../data/defaultCatalog';
+import { useWeather } from '../hooks/useWeather';
 import { buildWhatsAppHref } from '../lib/firestoreService';
 import {
   ActivityRecord,
+  RoutePricingItem,
   SiteSettingsRecord,
 } from '../types/menque';
 import { LiveMapView, ResolvedPlace } from './LiveMapView';
@@ -13,14 +15,26 @@ import { WeatherForecastWidget } from './WeatherForecastWidget';
 
 interface LocationAndScheduleSectionProps {
   activities: ActivityRecord[];
+  routes: RoutePricingItem[];
   settings: SiteSettingsRecord;
 }
 
 export function LocationAndScheduleSection({
   activities,
+  routes,
   settings,
 }: LocationAndScheduleSectionProps) {
   const [resolvedPlace, setResolvedPlace] = useState<ResolvedPlace | null>(null);
+  const [conditionsTab, setConditionsTab] = useState<'pronostico' | 'senderos'>('pronostico');
+
+  const { weather } = useWeather({
+    latitude: settings.latitude,
+    longitude: settings.longitude,
+    locationLabel: settings.locationLabel,
+    mapQuery: settings.mapQuery,
+  });
+
+  const visibleRoutes = routes.length > 0 ? routes : DEFAULT_ROUTES;
 
   const whatsappHref = buildWhatsAppHref(
     settings.whatsappNumber,
@@ -49,7 +63,7 @@ export function LocationAndScheduleSection({
             Cómo llegar, ver senderos y planificar tu visita
           </h2>
           <p className="text-sm sm:text-base text-[#55635E] mt-3 leading-relaxed">
-            Activa tu GPS para ver tu ubicación y calcular la ruta en auto hacia Menque, cambia entre vista satelital y relieve o amplía el mapa a pantalla completa.
+            Activa tu GPS para ver tu ubicación y calcular la ruta en auto hacia Menque, cambia entre vista satelital y relieve o revisa el trazado referencial de cada ruta.
           </p>
         </div>
 
@@ -82,7 +96,7 @@ export function LocationAndScheduleSection({
                   Resumen de rutas y valores
                 </h3>
                 <ul className="divide-y divide-[#E2DED6]">
-                  {DEFAULT_ROUTES.map((route) => (
+                  {visibleRoutes.map((route) => (
                     <li
                       key={route.id}
                       className="py-2.5 first:pt-1 last:pb-1 flex items-start justify-between gap-4 text-sm"
@@ -173,22 +187,81 @@ export function LocationAndScheduleSection({
           </div>
         </div>
 
-        {/* Full-width interactive current + 3-day weather forecast widget */}
-        <WeatherForecastWidget
-          locationLabel={settings.locationLabel}
-          mapQuery={settings.mapQuery}
-          latitude={settings.latitude}
-          longitude={settings.longitude}
-        />
+        {/* Compact tabbed panel combining Weather Forecast & Trail Conditions */}
+        <div id="condiciones-menque" className="mt-10 lg:mt-12 scroll-mt-24">
+          <div
+            role="tablist"
+            aria-label="Condiciones del clima y senderos en Menque"
+            className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#F4ECE0] border border-[#E2DED6]"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={conditionsTab === 'pronostico'}
+              onClick={() => setConditionsTab('pronostico')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                conditionsTab === 'pronostico'
+                  ? 'bg-[#0E3D3A] text-white shadow-sm'
+                  : 'text-[#0E3D3A] hover:bg-white/70'
+              }`}
+            >
+              <CloudSun className="w-4 h-4" />
+              <span>Pronóstico 3 días</span>
+              {weather && (
+                <span
+                  className={`text-xs font-semibold tabular-nums ${
+                    conditionsTab === 'pronostico' ? 'text-[#F0B078]' : 'text-[#C56F34]'
+                  }`}
+                >
+                  · {Math.round(weather.tempC)}°C
+                </span>
+              )}
+            </button>
 
-        {/* Trail condition status: recent rainfall, estimated mud level & optimal riding hours */}
-        <TrailConditionWidget
-          locationLabel={settings.locationLabel}
-          mapQuery={settings.mapQuery}
-          latitude={settings.latitude}
-          longitude={settings.longitude}
-          whatsappNumber={settings.whatsappNumber}
-        />
+            <button
+              type="button"
+              role="tab"
+              aria-selected={conditionsTab === 'senderos'}
+              onClick={() => setConditionsTab('senderos')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                conditionsTab === 'senderos'
+                  ? 'bg-[#0E3D3A] text-white shadow-sm'
+                  : 'text-[#0E3D3A] hover:bg-white/70'
+              }`}
+            >
+              <Footprints className="w-4 h-4" />
+              <span>Estado de senderos</span>
+              {weather?.trailCondition && (
+                <span
+                  className={`text-xs font-semibold ${
+                    conditionsTab === 'senderos' ? 'text-[#F0B078]' : 'text-[#C56F34]'
+                  }`}
+                >
+                  · {weather.trailCondition.mudLabel}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className={conditionsTab === 'pronostico' ? 'block' : 'hidden'}>
+            <WeatherForecastWidget
+              locationLabel={settings.locationLabel}
+              mapQuery={settings.mapQuery}
+              latitude={settings.latitude}
+              longitude={settings.longitude}
+            />
+          </div>
+
+          <div className={conditionsTab === 'senderos' ? 'block' : 'hidden'}>
+            <TrailConditionWidget
+              locationLabel={settings.locationLabel}
+              mapQuery={settings.mapQuery}
+              latitude={settings.latitude}
+              longitude={settings.longitude}
+              whatsappNumber={settings.whatsappNumber}
+            />
+          </div>
+        </div>
       </div>
     </section>
   );

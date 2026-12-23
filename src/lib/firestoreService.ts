@@ -18,7 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
-import { DEFAULT_ACTIVITIES } from '../data/defaultCatalog';
+import { DEFAULT_ACTIVITIES, DEFAULT_ROUTES } from '../data/defaultCatalog';
 import {
   ActivityCategory,
   ActivityDifficulty,
@@ -34,18 +34,24 @@ import {
   InquiryStatus,
   PhotoRecord,
   ReviewRecord,
+  RoutePricingItem,
   SiteSettingsRecord,
+  VoucherRecord,
+  VoucherStatus,
+  VoucherThemeId,
 } from '../types/menque';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { CompressedImageResult } from './imageCompressor';
 import {
   createSafeId,
   extractInitials,
+  formatClp,
   formatDiscountLabel,
   getCurrentMonthStr,
   getTodayDateStr,
   LIMITS,
   normalizeCouponCode,
+  normalizeVoucherCode,
   REGEX,
   sanitizeText,
 } from './validation';
@@ -125,8 +131,16 @@ function mapInquiry(id: string, data: Record<string, unknown>): InquiryRecord {
     contactEmail: String(data.contactEmail ?? ''),
     phone: String(data.phone ?? ''),
     activityCategory: (data.activityCategory as ActivityCategory) ?? 'cabalgata_trekking',
+    routeId: typeof data.routeId === 'string' && data.routeId ? data.routeId : undefined,
+    routeName: typeof data.routeName === 'string' && data.routeName ? data.routeName : undefined,
     preferredDate: String(data.preferredDate ?? ''),
+    preferredTimeSlot:
+      typeof data.preferredTimeSlot === 'string' && data.preferredTimeSlot
+        ? data.preferredTimeSlot
+        : undefined,
     groupSize: typeof data.groupSize === 'number' ? data.groupSize : 1,
+    estimatedTotalClp:
+      typeof data.estimatedTotalClp === 'number' ? Math.round(data.estimatedTotalClp) : undefined,
     message: String(data.message ?? ''),
     status: (data.status as InquiryStatus) ?? 'nueva',
     adminNotes: typeof data.adminNotes === 'string' ? data.adminNotes : undefined,
@@ -138,6 +152,57 @@ function mapInquiry(id: string, data: Record<string, unknown>): InquiryRecord {
     discountValue:
       typeof data.discountValue === 'number' ? data.discountValue : undefined,
     discountLabel: typeof data.discountLabel === 'string' ? data.discountLabel : undefined,
+    createdAtMs: toMillis(data.createdAt),
+    updatedAtMs: toMillis(data.updatedAt),
+  };
+}
+
+function mapRoute(id: string, data: Record<string, unknown>): RoutePricingItem {
+  const priceValue = typeof data.priceValue === 'number' ? Math.max(0, Math.round(data.priceValue)) : 0;
+  return {
+    id,
+    routeName: String(data.routeName ?? ''),
+    duration: String(data.duration ?? ''),
+    priceValue,
+    priceLabel:
+      typeof data.priceLabel === 'string' && data.priceLabel.trim()
+        ? data.priceLabel
+        : formatClp(priceValue),
+    note: typeof data.note === 'string' ? data.note : '',
+    category: (data.category as ActivityCategory) ?? 'cabalgata_trekking',
+    featured: Boolean(data.featured),
+    instagramChoice: Boolean(data.instagramChoice),
+    sortOrder: typeof data.sortOrder === 'number' ? data.sortOrder : 0,
+    active: data.active !== false,
+    ownerId: String(data.ownerId ?? ''),
+  };
+}
+
+function mapVoucher(id: string, data: Record<string, unknown>): VoucherRecord {
+  const statusVal = data.status;
+  const status: VoucherStatus =
+    statusVal === 'pagado' || statusVal === 'canjeado' || statusVal === 'vencido'
+      ? statusVal
+      : 'pendiente';
+  const themeVal = data.theme;
+  const theme: VoucherThemeId =
+    themeVal === 'tierra' || themeVal === 'atardecer' ? themeVal : 'bosque';
+
+  return {
+    code: String(data.code ?? id),
+    experienceLabel: String(data.experienceLabel ?? ''),
+    category: (data.category as ActivityCategory) ?? 'cabalgata_trekking',
+    amountClp: typeof data.amountClp === 'number' ? Math.max(0, Math.round(data.amountClp)) : 0,
+    participants: typeof data.participants === 'number' ? Math.max(1, Math.round(data.participants)) : 1,
+    recipientName: typeof data.recipientName === 'string' ? data.recipientName : '',
+    senderName: typeof data.senderName === 'string' ? data.senderName : '',
+    occasion: typeof data.occasion === 'string' ? data.occasion : '',
+    message: typeof data.message === 'string' ? data.message : '',
+    theme,
+    expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : '',
+    status,
+    adminNotes: typeof data.adminNotes === 'string' ? data.adminNotes : undefined,
+    createdBy: String(data.createdBy ?? ''),
     createdAtMs: toMillis(data.createdAt),
     updatedAtMs: toMillis(data.updatedAt),
   };
@@ -677,8 +742,12 @@ export async function createInquiry(
     contactEmail: string;
     phone: string;
     activityCategory: ActivityCategory;
+    routeId?: string;
+    routeName?: string;
     preferredDate: string;
+    preferredTimeSlot?: string;
     groupSize: number;
+    estimatedTotalClp?: number;
     message: string;
     couponCode?: string;
   }
@@ -717,6 +786,30 @@ export async function createInquiry(
     };
   }
 
+  const optionalBookingFields: Record<string, unknown> = {};
+  if (payload.routeId && payload.routeId.trim()) {
+    optionalBookingFields.routeId = payload.routeId.trim().slice(0, LIMITS.idMax);
+  }
+  if (payload.routeName && payload.routeName.trim()) {
+    optionalBookingFields.routeName = sanitizeText(payload.routeName, LIMITS.titleMax);
+  }
+  if (payload.preferredTimeSlot && payload.preferredTimeSlot.trim()) {
+    optionalBookingFields.preferredTimeSlot = sanitizeText(
+      payload.preferredTimeSlot,
+      LIMITS.timeSlotMax
+    );
+  }
+  if (
+    typeof payload.estimatedTotalClp === 'number' &&
+    Number.isFinite(payload.estimatedTotalClp) &&
+    payload.estimatedTotalClp >= 0
+  ) {
+    optionalBookingFields.estimatedTotalClp = Math.min(
+      5000000,
+      Math.round(payload.estimatedTotalClp)
+    );
+  }
+
   const inquiryId = createSafeId('inq');
   try {
     await setDoc(doc(db, 'inquiries', inquiryId), {
@@ -729,6 +822,7 @@ export async function createInquiry(
       groupSize,
       message,
       status: 'nueva',
+      ...optionalBookingFields,
       ...couponFields,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -874,6 +968,47 @@ export async function fetchSiteSettings(): Promise<SiteSettingsRecord> {
         typeof data.longitude === 'number' && data.longitude >= -180 && data.longitude <= 180
           ? data.longitude
           : DEFAULT_SITE_SETTINGS.longitude,
+      blockedDates: Array.isArray(data.blockedDates)
+        ? data.blockedDates
+            .filter((d): d is string => typeof d === 'string' && REGEX.date.test(d))
+            .slice(0, LIMITS.blockedDatesMax)
+            .sort()
+        : [],
+      maxGuestsPerSlot:
+        typeof data.maxGuestsPerSlot === 'number' &&
+        Number.isInteger(data.maxGuestsPerSlot) &&
+        data.maxGuestsPerSlot >= LIMITS.maxGuestsPerSlotMin &&
+        data.maxGuestsPerSlot <= LIMITS.maxGuestsPerSlotMax
+          ? data.maxGuestsPerSlot
+          : DEFAULT_SITE_SETTINGS.maxGuestsPerSlot,
+      paymentUrl:
+        typeof data.paymentUrl === 'string' &&
+        (data.paymentUrl === '' || REGEX.httpsUrl.test(data.paymentUrl))
+          ? data.paymentUrl.slice(0, LIMITS.paymentUrlMax)
+          : '',
+      paymentInstructions:
+        typeof data.paymentInstructions === 'string'
+          ? data.paymentInstructions.slice(0, LIMITS.paymentInstructionsMax)
+          : '',
+      trailStopOverrides: Array.isArray(data.trailStopOverrides)
+        ? data.trailStopOverrides
+            .filter(
+              (item): item is { id: string; lat: number; lng: number } =>
+                Boolean(item) &&
+                typeof item === 'object' &&
+                typeof (item as { id?: unknown }).id === 'string' &&
+                REGEX.id.test((item as { id: string }).id) &&
+                typeof (item as { lat?: unknown }).lat === 'number' &&
+                Number.isFinite((item as { lat: number }).lat) &&
+                (item as { lat: number }).lat >= -90 &&
+                (item as { lat: number }).lat <= 90 &&
+                typeof (item as { lng?: unknown }).lng === 'number' &&
+                Number.isFinite((item as { lng: number }).lng) &&
+                (item as { lng: number }).lng >= -180 &&
+                (item as { lng: number }).lng <= 180
+            )
+            .slice(0, LIMITS.trailStopOverridesMax)
+        : [],
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -937,6 +1072,55 @@ export async function saveSiteSettings(payload: SiteSettingsRecord): Promise<voi
     docData.latitude = payload.latitude;
     docData.longitude = payload.longitude;
   }
+
+  const blockedDates = Array.isArray(payload.blockedDates)
+    ? Array.from(
+        new Set(payload.blockedDates.map((d) => d.trim()).filter((d) => REGEX.date.test(d)))
+      )
+        .sort()
+        .slice(0, LIMITS.blockedDatesMax)
+    : [];
+  docData.blockedDates = blockedDates;
+
+  const rawMaxGuests =
+    typeof payload.maxGuestsPerSlot === 'number' && Number.isFinite(payload.maxGuestsPerSlot)
+      ? Math.round(payload.maxGuestsPerSlot)
+      : DEFAULT_SITE_SETTINGS.maxGuestsPerSlot ?? 10;
+  docData.maxGuestsPerSlot = Math.max(
+    LIMITS.maxGuestsPerSlotMin,
+    Math.min(LIMITS.maxGuestsPerSlotMax, rawMaxGuests)
+  );
+
+  const paymentUrl = (payload.paymentUrl ?? '').trim().slice(0, LIMITS.paymentUrlMax);
+  if (paymentUrl && !REGEX.httpsUrl.test(paymentUrl)) {
+    throw new Error('El enlace de pago debe comenzar con https://');
+  }
+  docData.paymentUrl = paymentUrl;
+
+  docData.paymentInstructions = sanitizeText(
+    payload.paymentInstructions ?? '',
+    LIMITS.paymentInstructionsMax
+  );
+
+  docData.trailStopOverrides = Array.isArray(payload.trailStopOverrides)
+    ? payload.trailStopOverrides
+        .filter(
+          (item) =>
+            REGEX.id.test(item.id) &&
+            Number.isFinite(item.lat) &&
+            item.lat >= -90 &&
+            item.lat <= 90 &&
+            Number.isFinite(item.lng) &&
+            item.lng >= -180 &&
+            item.lng <= 180
+        )
+        .slice(0, LIMITS.trailStopOverridesMax)
+        .map((item) => ({
+          id: item.id,
+          lat: Number(item.lat.toFixed(6)),
+          lng: Number(item.lng.toFixed(6)),
+        }))
+    : [];
 
   try {
     await setDoc(doc(db, 'siteSettings', 'main'), docData);
@@ -1254,5 +1438,338 @@ export async function removeCouponAsAdmin(code: string): Promise<void> {
     await deleteDoc(doc(db, 'coupons', normalized));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `coupons/${normalized}`);
+  }
+}
+
+// ====================
+// Editable Routes & Pricing
+// ====================
+export async function fetchRoutes(includeInactive = false): Promise<RoutePricingItem[]> {
+  const path = 'routes';
+  try {
+    const q = includeInactive
+      ? query(collection(db, path), orderBy('sortOrder', 'asc'), orderBy(documentId()), limit(30))
+      : query(
+          collection(db, path),
+          where('active', '==', true),
+          orderBy('sortOrder', 'asc'),
+          orderBy(documentId()),
+          limit(30)
+        );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapRoute(d.id, d.data()));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function seedDefaultRoutesForAdmin(user: User): Promise<void> {
+  const batch = writeBatch(db);
+  DEFAULT_ROUTES.forEach((route, idx) => {
+    batch.set(doc(db, 'routes', route.id), {
+      routeName: sanitizeText(route.routeName, LIMITS.titleMax),
+      duration: sanitizeText(route.duration, LIMITS.durationMax),
+      priceValue: Math.max(0, Math.min(LIMITS.routePriceMax, Math.round(route.priceValue))),
+      priceLabel: sanitizeText(route.priceLabel || formatClp(route.priceValue), LIMITS.routePriceLabelMax),
+      note: sanitizeText(route.note, LIMITS.routeNoteMax),
+      category: route.category,
+      featured: Boolean(route.featured),
+      instagramChoice: Boolean(route.instagramChoice),
+      sortOrder: idx + 1,
+      active: true,
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'routes');
+  }
+}
+
+export async function saveRoute(
+  user: User,
+  payload: {
+    id?: string;
+    routeName: string;
+    duration: string;
+    priceValue: number;
+    priceLabel?: string;
+    note: string;
+    category: ActivityCategory;
+    featured: boolean;
+    instagramChoice: boolean;
+    sortOrder: number;
+    active: boolean;
+  }
+): Promise<void> {
+  const routeName = sanitizeText(payload.routeName, LIMITS.titleMax);
+  const duration = sanitizeText(payload.duration, LIMITS.durationMax);
+  const priceValue = Math.max(0, Math.min(LIMITS.routePriceMax, Math.round(payload.priceValue)));
+  const priceLabel = sanitizeText(
+    payload.priceLabel && payload.priceLabel.trim() ? payload.priceLabel : formatClp(priceValue),
+    LIMITS.routePriceLabelMax
+  );
+  const note = sanitizeText(payload.note, LIMITS.routeNoteMax);
+
+  if (routeName.length < LIMITS.titleMin) throw new Error('El nombre de la ruta necesita al menos 2 caracteres.');
+  if (duration.length < LIMITS.durationMin) throw new Error('Ingresa la duración (mínimo 2 caracteres).');
+
+  const isUpdate = Boolean(payload.id && !payload.id.startsWith('default_'));
+  const docId = isUpdate && payload.id ? payload.id : createSafeId('rte');
+  const ref = doc(db, 'routes', docId);
+
+  try {
+    if (isUpdate) {
+      await updateDoc(ref, {
+        routeName,
+        duration,
+        priceValue,
+        priceLabel,
+        note,
+        category: payload.category,
+        featured: payload.featured,
+        instagramChoice: payload.instagramChoice,
+        sortOrder: Math.max(0, Math.min(100, payload.sortOrder)),
+        active: payload.active,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        routeName,
+        duration,
+        priceValue,
+        priceLabel,
+        note,
+        category: payload.category,
+        featured: payload.featured,
+        instagramChoice: payload.instagramChoice,
+        sortOrder: Math.max(0, Math.min(100, payload.sortOrder)),
+        active: payload.active,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `routes/${docId}`);
+  }
+}
+
+export async function removeRoute(routeId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'routes', routeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `routes/${routeId}`);
+  }
+}
+
+// ====================
+// Gift Vouchers
+// ====================
+export async function fetchVoucherByCode(
+  rawCode: string
+): Promise<{ found: true; voucher: VoucherRecord } | { found: false; reason: string }> {
+  const code = normalizeVoucherCode(rawCode);
+  if (!REGEX.voucherCode.test(code)) {
+    return {
+      found: false,
+      reason: 'Ingresa un código válido (ej: MQ-7A9K2P).',
+    };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'vouchers', code));
+    if (!snap.exists()) {
+      return { found: false, reason: 'No encontramos un voucher registrado con ese código.' };
+    }
+    return { found: true, voucher: mapVoucher(snap.id, snap.data()) };
+  } catch (error) {
+    console.error('Error al consultar voucher:', error);
+    return { found: false, reason: 'No pudimos consultar el voucher ahora. Intenta nuevamente.' };
+  }
+}
+
+export async function registerVoucher(
+  user: User,
+  payload: {
+    code: string;
+    experienceLabel: string;
+    category: ActivityCategory;
+    amountClp: number;
+    participants: number;
+    recipientName: string;
+    senderName: string;
+    occasion: string;
+    message: string;
+    theme: VoucherThemeId;
+    expiresAt: string;
+  }
+): Promise<VoucherRecord> {
+  const code = normalizeVoucherCode(payload.code);
+  if (!REGEX.voucherCode.test(code)) {
+    throw new Error('Código de voucher inválido (mínimo 6 caracteres alfanuméricos).');
+  }
+  const experienceLabel = sanitizeText(payload.experienceLabel, LIMITS.voucherExpLabelMax);
+  if (experienceLabel.length < 2) {
+    throw new Error('Selecciona una experiencia válida para el voucher.');
+  }
+  const amountClp = Math.max(0, Math.min(2000000, Math.round(payload.amountClp)));
+  const participants = Math.max(1, Math.min(30, Math.round(payload.participants)));
+  const recipientName = sanitizeText(payload.recipientName, LIMITS.voucherNameMax);
+  const senderName = sanitizeText(payload.senderName, LIMITS.voucherNameMax);
+  const occasion = sanitizeText(payload.occasion, LIMITS.voucherOccasionMax);
+  const message = sanitizeText(payload.message, LIMITS.voucherMessageMax);
+  const expiresAt = REGEX.date.test(payload.expiresAt.trim()) ? payload.expiresAt.trim() : '';
+
+  const ref = doc(db, 'vouchers', code);
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      throw new Error(`El código ${code} ya está registrado. Genera un nuevo código.`);
+    }
+    await setDoc(ref, {
+      code,
+      experienceLabel,
+      category: payload.category,
+      amountClp,
+      participants,
+      recipientName,
+      senderName,
+      occasion,
+      message,
+      theme: payload.theme,
+      expiresAt,
+      status: 'pendiente',
+      createdBy: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    const now = Date.now();
+    return {
+      code,
+      experienceLabel,
+      category: payload.category,
+      amountClp,
+      participants,
+      recipientName,
+      senderName,
+      occasion,
+      message,
+      theme: payload.theme,
+      expiresAt,
+      status: 'pendiente',
+      createdBy: user.uid,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('ya está registrado')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.CREATE, `vouchers/${code}`);
+  }
+}
+
+export async function fetchAllVouchersAsAdmin(): Promise<VoucherRecord[]> {
+  const path = 'vouchers';
+  try {
+    const q = query(
+      collection(db, path),
+      orderBy('createdAt', 'desc'),
+      orderBy(documentId()),
+      limit(60)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => mapVoucher(d.id, d.data()));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function updateVoucherStatusAsAdmin(
+  code: string,
+  status: VoucherStatus,
+  adminNotes: string,
+  expiresAt?: string
+): Promise<void> {
+  const normalized = normalizeVoucherCode(code);
+  const cleanedNotes = sanitizeText(adminNotes, LIMITS.voucherAdminNotesMax);
+  const updateData: Record<string, unknown> = {
+    status,
+    adminNotes: cleanedNotes,
+    updatedAt: serverTimestamp(),
+  };
+  if (expiresAt !== undefined) {
+    updateData.expiresAt = REGEX.date.test(expiresAt.trim()) ? expiresAt.trim() : '';
+  }
+  try {
+    await updateDoc(doc(db, 'vouchers', normalized), updateData);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `vouchers/${normalized}`);
+  }
+}
+
+export async function removeVoucherAsAdmin(code: string): Promise<void> {
+  const normalized = normalizeVoucherCode(code);
+  try {
+    await deleteDoc(doc(db, 'vouchers', normalized));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `vouchers/${normalized}`);
+  }
+}
+
+// ====================
+// Aggregated Slot Availability (Non-PII per-date counts)
+// ====================
+export async function fetchSlotAvailability(dateStr: string): Promise<Record<string, number>> {
+  const cleaned = dateStr.trim();
+  if (!REGEX.date.test(cleaned)) return {};
+  try {
+    const snap = await getDoc(doc(db, 'slotAvailability', cleaned));
+    if (!snap.exists()) return {};
+    const raw = snap.data().slots;
+    if (!raw || typeof raw !== 'object') return {};
+    const result: Record<string, number> = {};
+    Object.entries(raw as Record<string, unknown>).forEach(([slot, count]) => {
+      if (typeof count === 'number' && Number.isFinite(count) && count >= 0) {
+        result[slot] = Math.round(count);
+      }
+    });
+    return result;
+  } catch (error) {
+    console.warn('No se pudo consultar disponibilidad por franja:', error);
+    return {};
+  }
+}
+
+export async function syncSlotAvailabilityForDateAsAdmin(
+  dateStr: string,
+  slots: Record<string, number>
+): Promise<void> {
+  const cleanedDate = dateStr.trim();
+  if (!REGEX.date.test(cleanedDate)) {
+    throw new Error('Fecha inválida para sincronizar cupos.');
+  }
+  const normalizedSlots: Record<string, number> = {};
+  Object.entries(slots)
+    .slice(0, 10)
+    .forEach(([slot, count]) => {
+      const safeSlot = slot.trim().slice(0, LIMITS.timeSlotMax);
+      const safeCount = Math.max(0, Math.min(200, Math.round(count)));
+      if (safeSlot && safeCount > 0) {
+        normalizedSlots[safeSlot] = safeCount;
+      }
+    });
+
+  try {
+    await setDoc(doc(db, 'slotAvailability', cleanedDate), {
+      date: cleanedDate,
+      slots: normalizedSlots,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `slotAvailability/${cleanedDate}`);
   }
 }
